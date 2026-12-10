@@ -1,0 +1,2027 @@
+// NiiiiiiConnect.exe — Niiiiii Connect (до 11.12 — NiiiiiiGame.exe, «игровой режим»): клиент для любых подписок без TUN,
+// службы и драйвера: свой xray.exe (официальный 26.11.9) на 127.0.0.1 (10870 SOCKS5 с UDP, 10871 HTTP, 10872 API статистики; порты
+// меняются в настройках) + системный прокси Windows + (по желанию) Discord через discord-voice-proxy. Подписки, ссылки серверов, списки
+// и сборка конфига — Core.cs (subs.json, servers.json, lists.json); конфиг запуска — run.json. Закрытие окна — выключение.
+// Состояние (PID xray, прежний прокси, ставили ли Discord) — state.json: после сбоя программа при запуске всё возвращает.
+// Сборка: app/build.sh (csc из .NET Framework 4.x, C# 5). Окно — app/ui.xaml (ресурс внутри exe).
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using Path = System.Windows.Shapes.Path;
+using System.Windows.Data;
+using System.Windows.Interop;
+using System.Windows.Shell;
+using System.Windows.Media.Animation;
+using WF = System.Windows.Forms;
+using SD = System.Drawing;
+
+[assembly: AssemblyTitle("Niiiiii Connect")]
+[assembly: AssemblyProduct("Niiiiii Connect")]
+[assembly: AssemblyVersion("1.1.0.0")]
+
+namespace NiiiiiiGame
+{
+    public class Line : INotifyPropertyChanged
+    {
+        public string Name { get; set; }
+        public string Code { get; set; }
+        public string Hint { get; set; }
+        public string Group { get; set; }
+        public ImageSource FlagImage { get; set; }
+        public string File, Host, Full, Key, Kind, SubId;
+        public int Port;
+        public bool Lock, Udp;
+        string ping = "";
+        Brush pb = Ui.Mut;
+        public string Ping { get { return ping; } set { ping = value; On("Ping"); } }
+        public Brush PingBrush { get { return pb; } set { pb = value; On("PingBrush"); } }
+        public event PropertyChangedEventHandler PropertyChanged;
+        void On(string p) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(p)); }
+    }
+
+    static class Ui
+    {
+        public static readonly Brush Mut = Br("#9F99B0"), Fg = Br("#F2EFF8"), Good = Br("#34C77B"), Warn = Br("#F2B53A"),
+            Bad = Br("#EF5B5B"), Edge = Br("#4DFFFFFF"), Sur = Br("#12FFFFFF"), Ring = Br("#2EFFFFFF"), Acc = Br("#B5A8FF"), Icon = Br("#B9B3C8");
+        public static Brush Br(string s) { var b = (Brush)new BrushConverter().ConvertFromString(s); b.Freeze(); return b; }
+        static Color C(string s) { return (Color)ColorConverter.ConvertFromString(s); }
+
+        // знак Niiiiii VPS: шесть «i» с градиентом на тёмном квадрате (portal/portal.py LOGO, BARS)
+        public static FrameworkElement Logo(double size)
+        {
+            var g = new Grid { Width = 128, Height = 128, Clip = new RectangleGeometry(new Rect(0, 0, 128, 128), 30, 30) };
+            g.Children.Add(new Rectangle { Fill = new LinearGradientBrush(C("#1F1C28"), C("#0B0A10"), 90) });
+            var grad = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(30, 28), EndPoint = new Point(98, 102) };
+            grad.GradientStops.Add(new GradientStop(C("#6D5CF6"), 0)); grad.GradientStops.Add(new GradientStop(C("#E98BC0"), .5));
+            grad.GradientStops.Add(new GradientStop(C("#FFC6A3"), 1));
+            var glow = Bars(grad); glow.Effect = new BlurEffect { Radius = 18 }; glow.Opacity = .8;
+            g.Children.Add(glow); g.Children.Add(Bars(grad));
+            return new Viewbox { Width = size, Height = size, Child = g };
+        }
+        static Canvas Bars(Brush b)
+        {
+            var c = new Canvas { Width = 128, Height = 128 }; int[] h = { 22, 30, 36, 36, 30, 22 };
+            for (int i = 0; i < 6; i++)
+            {
+                var e = new Ellipse { Width = 9.2, Height = 9.2, Fill = b }; Canvas.SetLeft(e, 35.5 + i * 11.4 - 4.6); Canvas.SetTop(e, 39.4); c.Children.Add(e);
+                var r = new Rectangle { Width = 8, Height = h[i], RadiusX = 4, RadiusY = 4, Fill = b }; Canvas.SetLeft(r, 31.5 + i * 11.4); Canvas.SetTop(r, 54); c.Children.Add(r);
+            }
+            return c;
+        }
+        // флаги стран рисуем сами (эмодзи-флаги Windows не показывает); A — «Авто»: глобус на градиенте бренда
+        public static ImageSource Flag(string code)
+        {
+            var g = new DrawingGroup();
+            Action<string, double, double, double, double> R = (c, x, y, w, h) => g.Children.Add(new GeometryDrawing(Br(c), null, new RectangleGeometry(new Rect(x, y, w, h))));
+            switch (code)
+            {
+                case "PL": R("#F4F4F6", 0, 0, 30, 10); R("#DC143C", 0, 10, 30, 10); break;
+                case "FI": R("#F4F4F6", 0, 0, 30, 20); R("#0A3D8F", 8, 0, 5.4, 20); R("#0A3D8F", 0, 7.3, 30, 5.4); break;
+                case "NL": R("#AE1C28", 0, 0, 30, 6.7); R("#F4F4F6", 0, 6.7, 30, 6.6); R("#21468B", 0, 13.3, 30, 6.7); break;
+                case "RU": R("#F4F4F6", 0, 0, 30, 6.7); R("#0039A6", 0, 6.7, 30, 6.6); R("#D52B1E", 0, 13.3, 30, 6.7); break;
+                case "DE": R("#1A1A1A", 0, 0, 30, 6.7); R("#DD0000", 0, 6.7, 30, 6.6); R("#FFCE00", 0, 13.3, 30, 6.7); break;
+                case "EE": R("#0072CE", 0, 0, 30, 6.7); R("#1A1A1A", 0, 6.7, 30, 6.6); R("#F4F4F6", 0, 13.3, 30, 6.7); break;
+                case "LT": R("#FDB913", 0, 0, 30, 6.7); R("#006A44", 0, 6.7, 30, 6.6); R("#C1272D", 0, 13.3, 30, 6.7); break;
+                case "LV": R("#9E3039", 0, 0, 30, 8); R("#F4F4F6", 0, 8, 30, 4); R("#9E3039", 0, 12, 30, 8); break;
+                case "AT": R("#C8102E", 0, 0, 30, 6.7); R("#F4F4F6", 0, 6.7, 30, 6.6); R("#C8102E", 0, 13.3, 30, 6.7); break;
+                case "HU": R("#CE2939", 0, 0, 30, 6.7); R("#F4F4F6", 0, 6.7, 30, 6.6); R("#477050", 0, 13.3, 30, 6.7); break;
+                case "BG": R("#F4F4F6", 0, 0, 30, 6.7); R("#00966E", 0, 6.7, 30, 6.6); R("#D62612", 0, 13.3, 30, 6.7); break;
+                case "UA": R("#0057B7", 0, 0, 30, 10); R("#FFD700", 0, 10, 30, 10); break;
+                case "FR": R("#0055A4", 0, 0, 10, 20); R("#F4F4F6", 10, 0, 10, 20); R("#EF4135", 20, 0, 10, 20); break;
+                case "IT": R("#009246", 0, 0, 10, 20); R("#F4F4F6", 10, 0, 10, 20); R("#CE2B37", 20, 0, 10, 20); break;
+                case "RO": R("#002B7F", 0, 0, 10, 20); R("#FCD116", 10, 0, 10, 20); R("#CE1126", 20, 0, 10, 20); break;
+                case "SE": R("#006AA7", 0, 0, 30, 20); R("#FECC00", 8, 0, 4, 20); R("#FECC00", 0, 8, 30, 4); break;
+                case "NO": R("#BA0C2F", 0, 0, 30, 20); R("#F4F4F6", 7, 0, 6, 20); R("#F4F4F6", 0, 7, 30, 6); R("#00205B", 8.5, 0, 3, 20); R("#00205B", 0, 8.5, 30, 3); break;
+                case "DK": R("#C8102E", 0, 0, 30, 20); R("#F4F4F6", 8, 0, 4, 20); R("#F4F4F6", 0, 8, 30, 4); break;
+                case "CH": R("#DA291C", 0, 0, 30, 20); R("#F4F4F6", 13, 4, 4, 12); R("#F4F4F6", 9, 8, 12, 4); break;
+                case "JP": R("#F4F4F6", 0, 0, 30, 20); g.Children.Add(new GeometryDrawing(Br("#BC002D"), null, new EllipseGeometry(new Point(15, 10), 5.5, 5.5))); break;
+                case "US":
+                    for (int i = 0; i < 7; i++) R(i % 2 == 0 ? "#B22234" : "#F4F4F6", 0, i * 20 / 7.0, 30, 20 / 7.0 + .1);
+                    R("#3C3B6E", 0, 0, 13, 20 * 4 / 7.0); break;
+                case "A": case "":
+                default:
+                    var lg = new LinearGradientBrush(C("#6656EE"), C("#B8557A"), 35);
+                    g.Children.Add(new GeometryDrawing(lg, null, new RectangleGeometry(new Rect(0, 0, 30, 20))));
+                    var pen = new Pen(Brushes.White, 1.3);
+                    g.Children.Add(new GeometryDrawing(null, pen, new EllipseGeometry(new Point(15, 10), 6.2, 6.2)));
+                    g.Children.Add(new GeometryDrawing(null, pen, new EllipseGeometry(new Point(15, 10), 2.6, 6.2)));
+                    g.Children.Add(new GeometryDrawing(null, pen, new LineGeometry(new Point(8.8, 10), new Point(21.2, 10))));
+                    if (code != null && code.Length == 2 && code != "A")
+                    {   // нет своего рисунка: код страны на тёмной плашке
+                        g.Children.Clear(); R("#262043", 0, 0, 30, 20);
+                        var ft = new FormattedText(code, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), 10, Brushes.White, 1.0);
+                        g.Children.Add(new GeometryDrawing(Br("#B5A8FF"), null, ft.BuildGeometry(new Point(15 - ft.Width / 2, 10 - ft.Height / 2))));
+                    }
+                    break;
+            }
+            g.ClipGeometry = new RectangleGeometry(new Rect(0, 0, 30, 20), 4, 4);
+            var di = new DrawingImage(g); di.Freeze(); return di;
+        }
+        public static BitmapSource Render(FrameworkElement el, double w, double h, double scale)
+        {
+            el.Measure(new Size(w, h)); el.Arrange(new Rect(0, 0, w, h)); el.UpdateLayout();
+            var bmp = new RenderTargetBitmap((int)(w * scale), (int)(h * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            bmp.Render(el); bmp.Freeze(); return bmp;
+        }
+        public static void Png(BitmapSource b, string path)
+        {
+            var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(b));
+            using (var f = System.IO.File.Create(path)) enc.Save(f);
+        }
+    }
+
+    // Рамка окна: WindowChrome (своя шапка, системные тень, скругление и сворачивание). Windows 11 22H2+ с включённой прозрачностью —
+    // акрил под окном (DWMWA_SYSTEMBACKDROP_TYPE); Windows 11 21H2 — скругление; Windows 10 — обычное прямоугольное окно со сплошным фоном.
+    static class Glass
+    {
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
+        [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref Margins m);
+        struct Margins { public int L, R, T, B; }
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
+        // без WS_DLGFRAME и WS_SYSMENU DWM не рисует сквозь акрил полосу заголовка и свои кнопки; скругление и кромка остаются
+        const int Clear = 0x00480000;
+        public static int Build()
+        {
+            try { using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")) return int.Parse(Convert.ToString(k.GetValue("CurrentBuildNumber"))); } catch { return 0; }
+        }
+        static bool Transparency()
+        {
+            try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) return k == null || Convert.ToInt32(k.GetValue("EnableTransparency", 1)) != 0; } catch { return true; }
+        }
+        public static bool Acrylic { get { return Build() >= 22621 && Transparency() && !SystemParameters.HighContrast && RenderCapability.Tier >> 16 >= 2; } }
+        public static void Prepare(Window w, bool acrylic)
+        {
+            WindowChrome.SetWindowChrome(w, new WindowChrome { CaptionHeight = 0, ResizeBorderThickness = new Thickness(6), CornerRadius = new CornerRadius(0),
+                GlassFrameThickness = acrylic ? new Thickness(-1) : new Thickness(0, 0, 0, 1), UseAeroCaptionButtons = false });
+            if (acrylic) w.Background = Brushes.Transparent;
+        }
+        // развёрнутое окно без рамки заголовка Windows занимает ровно рабочую область, а не весь экран поверх панели задач
+        [StructLayout(LayoutKind.Sequential)] struct Pt { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] struct MinMax { public Pt R, MaxSize, MaxPos, MinTrack, MaxTrack; }
+        [StructLayout(LayoutKind.Sequential)] struct Rc { public int L, T, R, B; }
+        [StructLayout(LayoutKind.Sequential)] struct MonInfo { public int Size; public Rc Mon, Work; public int Flags; }
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, int f);
+        [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MonInfo i);
+        public static IntPtr FitWork(IntPtr h, int msg, IntPtr wp, IntPtr lp, ref bool handled)
+        {
+            if (msg != 0x24) return IntPtr.Zero;
+            var mon = MonitorFromWindow(h, 2); var mi = new MonInfo { Size = Marshal.SizeOf(typeof(MonInfo)) };
+            if (mon == IntPtr.Zero || !GetMonitorInfo(mon, ref mi)) return IntPtr.Zero;
+            var mm = (MinMax)Marshal.PtrToStructure(lp, typeof(MinMax));
+            mm.MaxPos.X = mi.Work.L - mi.Mon.L; mm.MaxPos.Y = mi.Work.T - mi.Mon.T; mm.MaxSize.X = mi.Work.R - mi.Work.L; mm.MaxSize.Y = mi.Work.B - mi.Work.T;
+            Marshal.StructureToPtr(mm, lp, true); return IntPtr.Zero;
+        }
+        public static void Apply(Window w, bool acrylic)
+        {
+            var h = new WindowInteropHelper(w).Handle; if (h == IntPtr.Zero) return; int b = Build();
+            try
+            {
+                int v = 1; DwmSetWindowAttribute(h, 20, ref v, 4);                         // тёмная рамка
+                if (b >= 22000) { v = 2; DwmSetWindowAttribute(h, 33, ref v, 4); v = 0x003A2E33; DwmSetWindowAttribute(h, 34, ref v, 4); }  // скругление, цвет кромки
+                if (acrylic)
+                {
+                    SetWindowLong(h, -16, GetWindowLong(h, -16) & ~Clear);
+                    if (b >= 22000) { v = unchecked((int)0xFFFFFFFE); DwmSetWindowAttribute(h, 35, ref v, 4); }   // без цвета заголовка: иначе с рамкой для изменения размера DWM красит под акрилом полосу акцентным цветом
+                    SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x0027);                    // SWP_FRAMECHANGED | NOMOVE | NOSIZE | NOZORDER
+                    var src = HwndSource.FromHwnd(h); if (src != null) src.CompositionTarget.BackgroundColor = Colors.Transparent;
+                    var m = new Margins { L = -1, R = -1, T = -1, B = -1 }; DwmExtendFrameIntoClientArea(h, ref m);
+                    v = 3; DwmSetWindowAttribute(h, 38, ref v, 4);                          // акрил
+                }
+            }
+            catch { }
+        }
+    }
+
+    // переменные HTTP_PROXY / HTTPS_PROXY / NO_PROXY пользователя: их читают программы, которым прокси Windows неведом (Claude Code, git, Python, Node, curl)
+    static class EnvProxy
+    {
+        public static readonly string[] Names = { "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY" };
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, int m, IntPtr w, string l, int f, int t, out IntPtr r);
+        public static Dictionary<string, object> Read()
+        {
+            var d = new Dictionary<string, object>();
+            using (var k = Registry.CurrentUser.OpenSubKey("Environment")) foreach (var n in Names) d[n] = k == null ? null : k.GetValue(n, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+            return d;
+        }
+        public static string Url(int port) { return "http://127.0.0.1:" + port; }
+        public static void Set(int port)
+        {
+            using (var k = Registry.CurrentUser.CreateSubKey("Environment")) { k.SetValue("HTTP_PROXY", Url(port)); k.SetValue("HTTPS_PROXY", Url(port)); k.SetValue("NO_PROXY", "localhost,127.0.0.1,::1"); }
+            Tell();
+        }
+        public static bool Ours(int port) { using (var k = Registry.CurrentUser.OpenSubKey("Environment")) return k != null && (k.GetValue("HTTPS_PROXY") as string) == Url(port); }
+        public static void Restore(object prev)
+        {
+            var d = prev as Dictionary<string, object>;
+            using (var k = Registry.CurrentUser.CreateSubKey("Environment"))
+                foreach (var n in Names)
+                {
+                    object v = null; if (d != null) d.TryGetValue(n, out v);
+                    if (v is string) k.SetValue(n, (string)v); else if (k.GetValue(n) != null) k.DeleteValue(n, false);
+                }
+            Tell();
+        }
+        // Проводник и новые программы узнают об изменении без перезахода
+        static void Tell() { IntPtr r; SendMessageTimeout((IntPtr)0xFFFF, 0x1A, IntPtr.Zero, "Environment", 2, 3000, out r); }
+    }
+
+    static class SysProxy
+    {
+        const string K = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+        [DllImport("wininet.dll")] static extern bool InternetSetOption(IntPtr h, int o, IntPtr b, int l);
+        public static Dictionary<string, object> Read()
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(K))
+            {
+                var d = new Dictionary<string, object>();
+                d["en"] = Convert.ToInt32(k.GetValue("ProxyEnable", 0)); d["srv"] = Convert.ToString(k.GetValue("ProxyServer", ""));
+                d["ovr"] = Convert.ToString(k.GetValue("ProxyOverride", "")); return d;
+            }
+        }
+        public static void Set(int en, string srv, string ovr)
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(K, true))
+            {
+                k.SetValue("ProxyEnable", en, RegistryValueKind.DWord); k.SetValue("ProxyServer", srv ?? ""); k.SetValue("ProxyOverride", ovr ?? "");
+            }
+            InternetSetOption(IntPtr.Zero, 39, IntPtr.Zero, 0); InternetSetOption(IntPtr.Zero, 37, IntPtr.Zero, 0);
+        }
+    }
+
+    // discord-voice-proxy v0.2.1 (runetfreedom): DWrite.dll грузит force-proxy.dll в Discord.exe, тот шлёт TCP и UDP в SOCKS5 10870.
+    // Ставим в самую новую app-*, убираем из всех (только свои файлы — по хэшу). Запущенный Discord перезапускаем.
+    static class Discord
+    {
+        static readonly string[,] H = { { "DWrite.dll", "E37DCA351CAB8789819CF6CAB818E159B03ABDE93B73D9CE4CD164C3D2203E6E" },
+                                        { "force-proxy.dll", "4D0E65B7B482006B5B63E2FBE475EC8AC2D4973CFCEACB546C745F4ECF9E0532" } };
+        static string Root { get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Discord"); } }
+        static string Sha(string p) { using (var s = SHA256.Create()) using (var f = System.IO.File.OpenRead(p)) return BitConverter.ToString(s.ComputeHash(f)).Replace("-", ""); }
+        static List<string> Apps()
+        {
+            var l = new List<string>();
+            if (!Directory.Exists(Root)) return l;
+            foreach (var d in Directory.GetDirectories(Root, "app-*")) { Version v; if (Version.TryParse(System.IO.Path.GetFileName(d).Substring(4), out v)) l.Add(d); }
+            return l.OrderBy(d => Version.Parse(System.IO.Path.GetFileName(d).Substring(4))).ToList();
+        }
+        public static bool Installed() { return Directory.Exists(Root) && Apps().Count > 0; }
+        public static string Exe() { var a = Apps(); return a.Count == 0 ? null : System.IO.Path.Combine(a[a.Count - 1], "Discord.exe"); }
+        public static bool Mine(string path) { return path != null && path.StartsWith(Root + "\\", StringComparison.OrdinalIgnoreCase); }
+        public static bool Running() { return Process.GetProcessesByName("Discord").Length > 0; }
+        static bool Stop()
+        {
+            var ps = Process.GetProcessesByName("Discord"); if (ps.Length == 0) return false;
+            foreach (var p in ps) { try { p.Kill(); } catch { } }
+            for (int i = 0; i < 30 && Process.GetProcessesByName("Discord").Length > 0; i++) Thread.Sleep(100);
+            Thread.Sleep(300); return true;
+        }
+        public static void Start()
+        {
+            // из программы с правами администратора (TUN) Discord запускаем через Проводник, по ярлыку — без повышенных прав
+            var lnk = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), @"Discord Inc\Discord.lnk");
+            bool adm; try { adm = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); } catch { adm = false; }
+            if (adm && System.IO.File.Exists(lnk)) { try { Process.Start("explorer.exe", "\"" + lnk + "\""); } catch { } return; }
+            try { Process.Start(new ProcessStartInfo(System.IO.Path.Combine(Root, "Update.exe"), "--processStart Discord.exe") { UseShellExecute = false, WorkingDirectory = Root }); } catch { }
+        }
+        public static string On(string src, int port)
+        {
+            var apps = Apps(); if (apps.Count == 0) return "Discord не найден";
+            for (int i = 0; i < 2; i++) { var p = System.IO.Path.Combine(src, H[i, 0]); if (!System.IO.File.Exists(p) || Sha(p) != H[i, 1]) return "файл " + H[i, 0] + " изменён, Discord не трогаю"; }
+            foreach (var a in apps) try { Sweep(a); } catch { }
+            bool run = Stop(); var t = apps[apps.Count - 1];
+            try
+            {
+                for (int i = 0; i < 2; i++) System.IO.File.Copy(System.IO.Path.Combine(src, H[i, 0]), System.IO.Path.Combine(t, H[i, 0]), true);
+                System.IO.File.WriteAllText(System.IO.Path.Combine(t, "proxy.txt"), "SOCKS5_PROXY_ADDRESS=127.0.0.1\r\nSOCKS5_PROXY_PORT=" + port, Encoding.ASCII);
+            }
+            catch (Exception e) { if (run) Start(); return "Discord: " + e.Message; }
+            if (run) Start(); return null;
+        }
+        // 11.12: при выключении Discord не перезапускаем. Загруженную DLL удалить нельзя, но можно переименовать:
+        // запущенный Discord остаётся как есть (без программы у него не будет связи до перезапуска), следующий запуск — напрямую
+        public static void Off()
+        {
+            var apps = Apps(); if (apps.Count == 0) return;
+            foreach (var a in apps)
+            {
+                Sweep(a);
+                for (int i = 0; i < 2; i++)
+                {
+                    var p = System.IO.Path.Combine(a, H[i, 0]);
+                    try
+                    {
+                        if (!System.IO.File.Exists(p) || Sha(p) != H[i, 1]) continue;
+                        try { System.IO.File.Delete(p); }
+                        catch { System.IO.File.Move(p, p + ".old-" + DateTime.Now.Ticks); }
+                    }
+                    catch { }
+                }
+                var px = System.IO.Path.Combine(a, "proxy.txt");
+                try { if (System.IO.File.Exists(px) && System.IO.File.ReadAllText(px).Contains("127.0.0.1")) System.IO.File.Delete(px); } catch { }
+            }
+        }
+        // переименованные при выключении копии: удалить, когда Discord их уже не держит
+        static void Sweep(string a)
+        {
+            for (int i = 0; i < 2; i++)
+                foreach (var f in Directory.GetFiles(a, H[i, 0] + ".old-*")) { try { System.IO.File.Delete(f); } catch { } }
+        }
+    }
+
+    public class App : Application
+    {
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+        [STAThread]
+        public static void Main(string[] a)
+        {
+            // TLS 1.2/1.3 для всех проверок с самого начала: раньше его включала только кнопка проверки снизу, и самопроверка
+            // сразу после подключения падала на ya.ru и chatgpt.com с SecureChannelFailure («Нет связи», потом само проходило)
+            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)(3072 | 12288); } catch { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; }
+            int ic = Array.IndexOf(a, "--icon"); if (ic >= 0) { Ctl.Ico(a[ic + 1]); return; }
+            bool shot = Array.IndexOf(a, "--shot") >= 0 || Array.IndexOf(a, "--look") >= 0, created;
+            if (Array.IndexOf(a, "--restore") >= 0)
+            {   // RunOnce после сбоя или отключения питания: вернуть настройки Windows, если сама программа не запущена
+                using (var g = new Mutex(false, "NiiiiiiGameMode"))
+                {
+                    bool got; try { got = g.WaitOne(0); } catch (AbandonedMutexException) { got = true; }
+                    if (got) { Ctl.RestoreAll(); g.ReleaseMutex(); }
+                }
+                return;
+            }
+            var m = new Mutex(true, shot ? "NiiiiiiGameShot" + Process.GetCurrentProcess().Id : "NiiiiiiGameMode", out created);
+            if (!created && (Array.IndexOf(a, "--autostart") >= 0 || Array.IndexOf(a, "--elevated") >= 0)) { try { created = m.WaitOne(20000); } catch (AbandonedMutexException) { created = true; } }   // при входе может ещё идти --restore
+            if (!created)
+            {
+                var me = Process.GetCurrentProcess();
+                foreach (var p in Process.GetProcessesByName(me.ProcessName))
+                    if (p.Id != me.Id && p.MainWindowHandle != IntPtr.Zero) { ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); }
+                return;
+            }
+            var app = new App(); app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            var c = new Ctl(a, app); app.Run(c.W); GC.KeepAlive(m);
+        }
+    }
+
+    public class AppView
+    {
+        public AppRule R { get; set; }
+        public bool Dc { get; set; }
+        public string Name { get; set; }
+        public string Hint { get; set; }
+        public Brush ModeBrush { get; set; }
+        public ImageSource Icon { get; set; }
+    }
+
+    class CfgError : Exception { public CfgError(string m) : base(m) { } }
+
+    public class SubView : INotifyPropertyChanged
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        string info = "";
+        public string Info { get { return info; } set { info = value; On("Info"); } }
+        public string Info2 { get; set; }
+        public Brush Info2Brush { get; set; }
+        public Visibility Info2Vis { get; set; }
+        public Visibility BarVis { get; set; }
+        public Visibility WebVis { get; set; }
+        public Visibility UpdVis { get; set; }
+        public GridLength UsedW { get; set; }
+        public GridLength FreeW { get; set; }
+        bool confirm;
+        public bool Confirm { get { return confirm; } set { confirm = value; On("DelVis"); On("YesVis"); } }
+        public Visibility DelVis { get { return confirm ? Visibility.Collapsed : Visibility.Visible; } }
+        public Visibility YesVis { get { return confirm ? Visibility.Visible : Visibility.Collapsed; } }
+        public SubView() { Info2 = ""; Info2Brush = Ui.Mut; Info2Vis = BarVis = Visibility.Collapsed; UsedW = FreeW = new GridLength(1, GridUnitType.Star); }
+        public void Busy() { Info = "обновляю…"; }
+        public event PropertyChangedEventHandler PropertyChanged;
+        void On(string p) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(p)); }
+    }
+
+    class Ctl
+    {
+        public Window W;
+        readonly string Dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), Py = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Python\bin\python.exe");
+        string StateF { get { return P("state.json"); } }
+        string SetF { get { return P("settings.json"); } }
+        string P(string n) { return System.IO.Path.Combine(Dir, n); }
+        readonly JavaScriptSerializer J = new JavaScriptSerializer();
+        readonly ObservableCollection<Line> Lines = new ObservableCollection<Line>();
+        readonly List<string> Events = new List<string>();
+        readonly string[] Args;
+        Process xr; bool on, busy, closing, loading, shot, look; DateTime since; long total, tick; string exitInfo = "—";
+        Grid PowerBtn, TitleBar, StatsBox, Sheet; Ellipse PowerGlow, PowerBg; Path PowerIcon;
+        TextBlock StatusText, SubText, SpDown, SpUp, SpTotal, ExitText, IncyText;
+        Border IncyBanner, QuickEmpty, SheetPanel; ListBox LinesList, QuickList; CheckBox OptAuto, OptStart; bool dcWant; TextBox LogBox, SearchBox;
+        FrameworkElement PageMain, PageLines, PageSubs, PageLists, PageSet, SetGenPane, SetNetPane, LogPane, CurPage;
+        RadioButton SetGenTab, SetNetTab, SetLogTab;
+        Store St; readonly ObservableCollection<SubView> SubViews = new ObservableCollection<SubView>(); ItemsControl SubsList;
+        TextBox AddBox, ListText; TextBlock AddHint, ModeHint, ListHint, LinesEmpty, SheetTitle; Button AddBtn, UpdAllBtn, ImportBtn, ListSave;
+        RadioButton ListProxy, ListDirect, ListBlock, RtSitesTab, RtAppsTab; CheckBox OptEnvProxy, OptTun, OptGames; ListBox AppsList;
+        readonly ObservableCollection<AppView> Apps = new ObservableCollection<AppView>(); readonly Dictionary<string, ImageSource> icons = new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
+ string listShown = "proxy"; bool updating; DateTime applyAt = DateTime.MaxValue;
+        Button CheckBtn, PingBtn, ReloadBtn;
+        Ellipse PowerSpin; RotateTransform SpinRot; ScaleTransform PowerScale; TextBlock ChipModeText;
+        Image ExitFlag; Path ChartFill, ChartDown, ChartUp; Grid Chart; CheckBox OptTray; TranslateTransform SheetMove;
+        readonly List<double> HistDown = new List<double>(), HistUp = new List<double>();
+        WF.NotifyIcon Tray; MenuItem TrayToggle; ContextMenu TrayMenu; bool discordOn, acrylic;
+        Dictionary<string, object> S = new Dictionary<string, object>();
+
+        T F<T>(string n) where T : class { return W.FindName(n) as T; }
+
+        public Ctl(string[] a, Application app)
+        {
+            Args = a; look = Array.IndexOf(a, "--look") >= 0; shot = Array.IndexOf(a, "--shot") >= 0 || look;
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("ui.xaml")) W = (Window)XamlReader.Load(s);
+            // стили — в ресурсы приложения: так они действуют и во всплывающих меню, подсказках и меню значка у часов
+            var rd = W.Resources; W.Resources = new ResourceDictionary(); app.Resources = rd;
+            PowerBtn = F<Grid>("PowerBtn"); TitleBar = F<Grid>("TitleBar"); PowerGlow = F<Ellipse>("PowerGlow"); PowerBg = F<Ellipse>("PowerBg");
+            PowerIcon = F<Path>("PowerIcon"); StatusText = F<TextBlock>("StatusText"); SubText = F<TextBlock>("SubText"); SpDown = F<TextBlock>("SpDown"); SpUp = F<TextBlock>("SpUp");
+            SpTotal = F<TextBlock>("SpTotal"); ExitText = F<TextBlock>("ExitText"); IncyText = F<TextBlock>("IncyText"); IncyBanner = F<Border>("IncyBanner");
+            LinesList = F<ListBox>("LinesList"); QuickList = F<ListBox>("QuickList"); QuickEmpty = F<Border>("QuickEmpty"); OptAuto = F<CheckBox>("OptAuto");
+            OptStart = F<CheckBox>("OptStart"); LogBox = F<TextBox>("LogBox"); SearchBox = F<TextBox>("SearchBox"); StatsBox = F<Grid>("Stats");
+            PageMain = F<FrameworkElement>("PageMain"); PageLines = F<FrameworkElement>("PageLines"); PageSet = F<FrameworkElement>("PageSet"); CheckBtn = F<Button>("CheckBtn");
+            PageSubs = F<FrameworkElement>("PageSubs"); PageLists = F<FrameworkElement>("PageLists"); SetGenPane = F<FrameworkElement>("SetGenPane"); SetNetPane = F<FrameworkElement>("SetNetPane");
+            LogPane = F<FrameworkElement>("LogPane"); SetGenTab = F<RadioButton>("SetGenTab"); SetNetTab = F<RadioButton>("SetNetTab"); SetLogTab = F<RadioButton>("SetLogTab");
+            SubsList = F<ItemsControl>("SubsList"); AddBox = F<TextBox>("AddBox"); ListText = F<TextBox>("ListText"); AddHint = F<TextBlock>("AddHint");
+            ModeHint = F<TextBlock>("ModeHint"); ListHint = F<TextBlock>("ListHint"); LinesEmpty = F<TextBlock>("LinesEmpty"); AddBtn = F<Button>("AddBtn");
+            UpdAllBtn = F<Button>("UpdAllBtn"); ImportBtn = F<Button>("ImportBtn"); ListSave = F<Button>("ListSave");
+            RtSitesTab = F<RadioButton>("RtSitesTab"); RtAppsTab = F<RadioButton>("RtAppsTab"); OptEnvProxy = F<CheckBox>("OptEnvProxy"); OptTun = F<CheckBox>("OptTun"); OptGames = F<CheckBox>("OptGames"); AppsList = F<ListBox>("AppsList");
+            ListProxy = F<RadioButton>("ListProxy"); ListDirect = F<RadioButton>("ListDirect"); ListBlock = F<RadioButton>("ListBlock");
+            PingBtn = F<Button>("PingBtn"); ReloadBtn = F<Button>("ReloadBtn"); Sheet = F<Grid>("Sheet"); SheetPanel = F<Border>("SheetPanel"); SheetTitle = F<TextBlock>("SheetTitle");
+            SheetMove = F<TranslateTransform>("SheetMove");
+            PowerSpin = F<Ellipse>("PowerSpin"); SpinRot = F<RotateTransform>("SpinRot"); PowerScale = F<ScaleTransform>("PowerScale");
+            ChipModeText = F<TextBlock>("ChipModeText");
+            ExitFlag = F<Image>("ExitFlag");
+            ChartFill = F<Path>("ChartFill"); ChartDown = F<Path>("ChartDown"); ChartUp = F<Path>("ChartUp"); Chart = F<Grid>("Chart"); OptTray = F<CheckBox>("OptTray");
+            CurPage = PageMain;
+
+            // окно: рамка и фон под версию Windows; высота — не больше рабочей области (ноутбуки с масштабом 125–150 %)
+            acrylic = (!shot || look) && Array.IndexOf(a, "--noglass") < 0 && Glass.Acrylic;
+            Glass.Prepare(W, acrylic);
+            F<Border>("Root").Background = acrylic ? Ui.Br("#B8141219") : Ui.Br("#141219");
+            W.SourceInitialized += (s, e) => Glass.Apply(W, acrylic);
+            var wa = SystemParameters.WorkArea; if (W.Height > wa.Height - 12) W.Height = Math.Max(W.MinHeight, wa.Height - 12);
+            F<TextBlock>("VerText").Text = "Версия " + Assembly.GetExecutingAssembly().GetName().Version.ToString(3) + " · ядро Xray " + XrayVer();
+
+            F<ContentControl>("LogoHost").Content = Ui.Logo(26);
+            W.Icon = Ui.Render(Ui.Logo(64), 64, 64, 1);
+            TitleBar.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) MaxToggle(); else try { W.DragMove(); } catch { } };
+            F<Button>("MaxBtn").Click += (s, e) => MaxToggle();
+            W.StateChanged += (s, e) => { var b = F<Button>("MaxBtn"); bool mx = W.WindowState == WindowState.Maximized; b.Content = mx ? "\uE923" : "\uE922"; b.ToolTip = mx ? "Восстановить" : "Развернуть"; };
+            W.SourceInitialized += (s, e) => { var src = HwndSource.FromHwnd(new WindowInteropHelper(W).Handle); if (src != null) src.AddHook(Glass.FitWork); };
+            W.PreviewMouseWheel += Wheel;
+            F<Button>("MinBtn").Click += (s, e) => { if (OptTray.IsChecked == true && !shot) W.Hide(); else W.WindowState = WindowState.Minimized; };
+            F<Button>("CloseBtn").Click += (s, e) => W.Close();
+            F<Button>("SetBtn").Click += (s, e) => Go(PageSet);
+            F<Button>("BackBtn").Click += (s, e) => Back();
+            W.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) { if (Sheet.Visibility == Visibility.Visible) CloseSheet(); else if (CurPage != PageMain) Back(); } };
+            W.PreviewMouseDown += (s, e) => { if (e.ChangedButton == MouseButton.XButton1 && CurPage != PageMain) Back(); };
+            PowerBtn.MouseEnter += (s, e) => Scale(1.03); PowerBtn.MouseLeave += (s, e) => Scale(1);
+            PowerBtn.MouseLeftButtonDown += (s, e) => Scale(0.97);
+            PowerBtn.MouseLeftButtonUp += (s, e) => { Scale(1.03); if (on) Disconnect(); else Connect(); };
+            F<Button>("FolderBtn").Click += (s, e) => Process.Start("explorer.exe", "\"" + Dir + "\"");
+            F<Button>("CopyLogBtn").Click += (s, e) => { try { Clipboard.SetText(LogBox.Text); } catch { } };
+            W.Closing += (s, e) => { closing = true; if (!shot) Shutdown(); };
+            // пинг обновляется сам раз в 45 с, пока окно открыто
+            var pt = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
+            pt.Tick += (s, e) => { if (!shot && W.IsVisible && W.WindowState != WindowState.Minimized && !busy) { PingAll(true); if (F<Border>("RestartBanner").Visibility == Visibility.Visible) ShowStale(); } }; pt.Start();
+            if (!shot) Boost(Process.GetCurrentProcess(), ProcessPriorityClass.AboveNormal);
+            app.SessionEnding += (s, e) => { closing = true; Shutdown(); };
+            foreach (var t in new[] { SetGenTab, SetNetTab, SetLogTab }) t.Checked += (s, e) => SetPane();
+            CheckBtn.Click += (s, e) => Check();
+            PingBtn.Click += (s, e) => PingAll(); F<Button>("QuickPing").Click += (s, e) => PingAll();
+            ReloadBtn.Click += (s, e) => UpdateSubs(true, null);
+            F<Button>("AllBtn").Click += (s, e) => Go(PageLines);
+            F<Button>("SubsBtn").Click += (s, e) => { Go(PageSubs); prevLines = true; };
+            F<Button>("AddMenuBtn").Click += (s, e) => AddMenu((Button)s);
+            F<Button>("FirstAddBtn").Click += (s, e) => AddMenu((Button)s);
+            F<Button>("SubsAddBtn").Click += (s, e) => OpenSheet(null);
+            F<Button>("ModePill").Click += (s, e) => ModeMenu((Button)s);
+            F<Button>("SheetClose").Click += (s, e) => CloseSheet();
+            F<Border>("SheetDim").MouseLeftButtonDown += (s, e) => CloseSheet();
+            F<Button>("PasteBtn").Click += (s, e) => { try { if (Clipboard.ContainsText()) { AddBox.Text = Clipboard.GetText().Trim(); AddBox.Focus(); AddBox.CaretIndex = AddBox.Text.Length; } } catch { } };
+            St = new Store(Dir);
+            SubsList.ItemsSource = SubViews;
+            SubsList.AddHandler(Button.ClickEvent, new RoutedEventHandler(SubClick));
+            AddBtn.Click += (s, e) => Add();
+            AddBox.PreviewKeyDown += (s, e) => { if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; Add(); } };
+            UpdAllBtn.Click += (s, e) => UpdateSubs(true, null);
+            ImportBtn.Click += (s, e) => ImportIncy(true);
+            ImportBtn.Visibility = IncyImportable() ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var r in new[] { ListProxy, ListDirect, ListBlock }) r.Checked += (s, e) => ShowList();
+            ListSave.Click += (s, e) => SaveList();
+            foreach (var t in new[] { RtSitesTab, RtAppsTab }) t.Checked += (s, e) => RtPane();
+            OptEnvProxy.Click += (s, e) => SetEnvProxy(OptEnvProxy.IsChecked == true);
+            F<Button>("RestartBtn").Click += (s, e) => RestartStale();
+            F<Button>("RestartClose").Click += (s, e) => { staleOff = true; F<Border>("RestartBanner").Visibility = Visibility.Collapsed; };
+            OptGames.Click += (s, e) => { S["games"] = OptGames.IsChecked == true; SaveSettings(); Note("игры напрямую: " + (OptGames.IsChecked == true ? "вкл" : "выкл")); ApplySoon(); };
+            AppsList.ItemsSource = Apps;
+            F<Button>("AppAddBtn").Click += (s, e) => AppAddMenu(F<Button>("AppAddBtn"));
+            AppsList.AddHandler(Button.ClickEvent, new RoutedEventHandler((s, e) =>
+            {
+                var b = e.OriginalSource as Button; var v = b != null ? b.DataContext as AppView : null; if (v == null) return;
+                if (Convert.ToString(b.Tag) == "run") { if (v.Dc) LaunchDiscord(); else Launch(v.R); } else AppMenu(b, v);
+            }));
+            AppsList.SelectionChanged += (s, e) =>
+            {
+                var v = AppsList.SelectedItem as AppView; if (v == null) return;
+                var c = AppsList.ItemContainerGenerator.ContainerFromItem(v) as FrameworkElement; AppsList.SelectedIndex = -1; AppMenu(c ?? AppsList, v);
+            };
+            if (St.L.Apps.RemoveAll(x => Discord.Mine(x.Path)) > 0 && !shot) St.Save();   // Discord — своя строка, обычная не нужна
+            ListText.TextChanged += (s, e) => { if (!loading) ListHint.Text = "Есть несохранённые изменения"; };
+            LinesList.ItemsSource = Lines;
+            LinesList.SelectionChanged += (s, e) => LineChanged();
+            var qv = new ListCollectionView(Lines); qv.GroupDescriptions.Add(new PropertyGroupDescription("Group")); QuickList.ItemsSource = qv;
+            QuickList.SelectionChanged += (s, e) => { if (!loading && QuickList.SelectedItem != null && LinesList.SelectedItem != QuickList.SelectedItem) LinesList.SelectedItem = QuickList.SelectedItem; };
+            // выбор в полном списке возвращает на главный экран
+            LinesList.PreviewMouseLeftButtonUp += async (s, e) =>
+            {
+                if (CurPage == PageLines && ItemsControl.ContainerFromElement(LinesList, e.OriginalSource as DependencyObject) is ListBoxItem) { await Task.Delay(160); if (CurPage == PageLines) Back(); }
+            };
+            SearchBox.TextChanged += (s, e) => Filter();
+
+            LoadSettings();
+            dcWant = Flag("discord", true); ShowApps(null);
+            dcWant = Flag("discord", true); OptEnvProxy.IsChecked = Flag("envProxy", false); OptTun.IsChecked = Flag("tun", false); OptGames.IsChecked = Flag("games", true); OptAuto.IsChecked = Flag("auto", false); OptStart.IsChecked = StartupOn();
+            OptAuto.Click += (s, e) => { S["auto"] = OptAuto.IsChecked == true; SaveSettings(); };
+            OptTun.Click += (s, e) => SetTun(OptTun.IsChecked == true);
+            F<Button>("TunPill").Click += (s, e) => TunMenu(F<Button>("TunPill")); TunPillUpd();
+            OptTray.IsChecked = Flag("tray", true); OptTray.Click += (s, e) => { S["tray"] = OptTray.IsChecked == true; SaveSettings(); };
+            var view = CollectionViewSource.GetDefaultView(Lines); view.GroupDescriptions.Add(new PropertyGroupDescription("Group"));
+            Chart.SizeChanged += (s, e) => DrawChart();
+            if (!shot) MakeTray();
+            OptStart.Click += (s, e) => SetStartup(OptStart.IsChecked == true);
+            if (!shot && OptStart.IsChecked == true) try { SetStartup(true); } catch { }   // путь и имя автозапуска — к текущему exe
+            BindAdvanced();
+
+            if (!shot) Recover();
+            LoadLines();
+            SetOff();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; timer.Tick += (s, e) => Tick(); timer.Start();
+            W.Loaded += (s, e) => W.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(Started));
+            if (Array.IndexOf(a, "--autostart") >= 0) { if (Flag("tray", true)) { W.ShowActivated = false; W.Loaded += (s, e) => W.Hide(); } else W.WindowState = WindowState.Minimized; }
+            if (shot) { W.WindowStartupLocation = WindowStartupLocation.Manual; W.Left = -3000; W.Top = 0; W.ShowActivated = false; W.ShowInTaskbar = false; }
+            if (look) { W.WindowStartupLocation = WindowStartupLocation.Manual; W.Left = 60; W.Top = 40; W.ShowActivated = true; W.ShowInTaskbar = false; W.Topmost = true; }
+        }
+        string XrayVer()
+        {
+            try { var v = FileVersionInfo.GetVersionInfo(P("xray.exe")).ProductVersion; if (!string.IsNullOrEmpty(v)) return v; } catch { }
+            return "26.11.9";
+        }
+
+        async void Started()
+        {
+            if (shot) { await Shot(); return; }
+            await Incy();
+            if (St.Fresh && !shot) { Note("первый запуск: беру подписки из INCY"); await ImportIncy(false); }
+            if ((Flag("auto", false) || Array.IndexOf(Args, "--connect") >= 0) && !on && !busy && !incyNow && Lines.Count > 0) { Connect(); await Task.Delay(4000); }
+            else if (!on) Check();
+            if (Flag("substart", true)) await UpdateSubs(false, null); else PingAll();
+        }
+
+        // ---------- серверы ----------
+        void LoadLines()
+        {
+            loading = true;
+            try
+            {
+                var keep = Selected() != null ? Selected().Key : Str(S, "line");
+                Lines.Clear();
+                var order = St.Subs.Select(x => x.Id).ToList();
+                foreach (var sv in St.Srvs.OrderBy(x => order.IndexOf(x.Sub) < 0 ? 999 : order.IndexOf(x.Sub)))
+                {
+                    var sub = St.Get(sv.Sub); bool ours = sub != null && OurSub(sub.Url);
+                    string code; bool lk; var name = SplitName(sv.Name, out code, out lk);
+                    name = Regex.Replace(name, "^Строго:\\s*", "");
+                    var l = new Line { Name = name, Code = code, Key = sv.Key, Full = sv.Name, Host = sv.Host, Port = sv.Port, Lock = lk, Kind = sv.Kind ?? "", SubId = sv.Sub };
+                    l.Udp = l.Kind.StartsWith("Hysteria");
+                    l.FlagImage = Ui.Flag(code);
+                    if (ours)
+                    {
+                        l.Hint = code == "A" ? "Самый быстрый · выход: Польша" : name.Contains("→") ? "Через Москву · выход: " + Country(code) : "Выход: " + Country(code);
+                        l.Group = (sub != null ? Brand(sub.Name) : "Niiiiii VPS") + (lk ? " · весь трафик через сервер" : "");   // своя группа у каждой подписки, даже нашей
+                    }
+                    else
+                    {
+                        l.Hint = (code.Length == 2 && Country(code) != code ? Country(code) + " · " : "") + l.Kind;
+                        l.Group = sub != null ? Brand(sub.Name) : "Подписка";
+                    }
+                    Lines.Add(l);
+                }
+                var sel = Lines.FirstOrDefault(x => x.Key == keep) ?? Lines.FirstOrDefault(x => x.Full == keep) ?? Lines.FirstOrDefault();
+                LinesList.SelectedItem = sel; Filter(); ShowLine(sel);
+            }
+            catch (Exception e) { Note("список серверов: " + e.Message); }
+            finally { loading = false; }
+        }
+        // «🇵🇱 Польша» → код PL; «🌐 Авто» → A; «🔒 …» — строгая линия
+        static string SplitName(string full, out string code, out bool lk)
+        {
+            var sb = new StringBuilder(); var cc = new StringBuilder();
+            for (int i = 0; i < full.Length; i++)
+            {
+                int cp = full[i];
+                if (char.IsHighSurrogate(full[i]) && i + 1 < full.Length && char.IsLowSurrogate(full[i + 1])) { cp = char.ConvertToUtf32(full[i], full[i + 1]); i++; }
+                if (cp >= 0x1F1E6 && cp <= 0x1F1FF) cc.Append((char)('A' + cp - 0x1F1E6)); else sb.Append(char.ConvertFromUtf32(cp));
+            }
+            var rest = sb.ToString().Trim(); code = cc.ToString(); if (code.Length > 2) code = code.Substring(0, 2);
+            if (rest.StartsWith("🌐")) { if (code == "") code = "A"; rest = rest.Substring(2).Trim(); }
+            lk = rest.StartsWith("🔒"); if (lk) rest = rest.Substring(2).Trim();
+            if (code == "")
+            {
+                var m = new[] { new[] { "Польш", "PL" }, new[] { "Финлянд", "FI" }, new[] { "Нидерланд", "NL" }, new[] { "Москв", "RU" }, new[] { "Герман", "DE" }, new[] { "Швец", "SE" }, new[] { "Эстон", "EE" }, new[] { "Латв", "LV" }, new[] { "Литв", "LT" }, new[] { "США", "US" }, new[] { "Франц", "FR" } };
+                foreach (var x in m) if (rest.Contains(x[0])) { code = x[1]; break; }
+            }
+            return rest == "" ? full : rest;
+        }
+        Line Selected() { return LinesList == null ? null : LinesList.SelectedItem as Line; }
+        // на главном — все серверы по подпискам, с прокруткой; выбранный держим в поле зрения
+        void ShowLine(Line l)
+        {
+            bool was = loading; loading = true;
+            try
+            {
+                QuickList.SelectedItem = l; if (l != null) QuickList.ScrollIntoView(l);
+                QuickEmpty.Visibility = Lines.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                QuickList.Visibility = Lines.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            }
+            finally { loading = was; }
+        }
+        void MaxToggle() { W.WindowState = W.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; }
+        // плавная прокрутка колёсиком: ближайший к курсору список или страница, который ещё может прокрутиться в эту сторону
+        readonly Dictionary<ScrollViewer, double[]> glide = new Dictionary<ScrollViewer, double[]>(); TimeSpan glideT;
+        void Wheel(object s, MouseWheelEventArgs e)
+        {
+            for (var d = e.OriginalSource as DependencyObject; d != null; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            {
+                var sv = d as ScrollViewer; if (sv == null || sv.ScrollableHeight <= 0) continue;
+                double[] g; if (!glide.TryGetValue(sv, out g)) g = new[] { sv.VerticalOffset, sv.VerticalOffset };
+                if (e.Delta > 0 ? g[1] <= 0 : g[1] >= sv.ScrollableHeight) continue;
+                g[1] = Math.Max(0, Math.Min(sv.ScrollableHeight, g[1] - e.Delta * 0.9));
+                if (glide.Count == 0) { glideT = TimeSpan.Zero; CompositionTarget.Rendering += Glide; }
+                glide[sv] = g; e.Handled = true; return;
+            }
+        }
+        void Glide(object s, EventArgs e)
+        {
+            var t = ((RenderingEventArgs)e).RenderingTime; double dt = glideT == TimeSpan.Zero ? 0.016 : Math.Min(0.05, (t - glideT).TotalSeconds); if (t == glideT) return; glideT = t;
+            double k = 1 - Math.Pow(0.0005, dt / 0.32);
+            foreach (var kv in glide.ToList())
+            {
+                var g = kv.Value; g[0] += (g[1] - g[0]) * k;
+                if (Math.Abs(g[1] - g[0]) < 0.5) { g[0] = g[1]; glide.Remove(kv.Key); }
+                kv.Key.ScrollToVerticalOffset(g[0]);
+            }
+            if (glide.Count == 0) CompositionTarget.Rendering -= Glide;
+        }
+        void Filter()
+        {
+            var q = SearchBox.Text.Trim().ToLowerInvariant();
+            var view = CollectionViewSource.GetDefaultView(Lines);
+            view.Filter = q == "" ? (Predicate<object>)null : o => { var x = (Line)o; return (x.Name + " " + x.Hint + " " + x.Group + " " + x.Kind).ToLowerInvariant().Contains(q); };
+            bool none = Lines.Count == 0 || (q != "" && !Lines.Any(x => view.Filter(x)));
+            LinesEmpty.Text = Lines.Count == 0 ? "Серверов пока нет. Добавьте подписку кнопкой «+» на главном экране." : "Ничего не найдено.";
+            LinesEmpty.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
+        }
+        async void LineChanged()
+        {
+            var l = Selected(); ShowLine(l);
+            if (loading || l == null) return;
+            S["line"] = l.Key; SaveSettings(); ShowModeHint();
+            if (on && !busy) await Restart();
+        }
+
+        // ---------- подписки ----------
+        async Task UpdateSubs(bool user, string only)
+        {
+            if (updating) return; updating = true; ReloadBtn.IsEnabled = UpdAllBtn.IsEnabled = false;
+            var list = St.Subs.Where(x => x.Id != Store.Manual && (only == null || x.Id == only || only == "*due" && Due(x))).ToList();
+            if (list.Count == 0) { updating = false; ReloadBtn.IsEnabled = UpdAllBtn.IsEnabled = true; return; }
+            string ua = Str(S, "ua"), how = Txt("hwid", "incy"); bool ins = Flag("insecure", false);
+            IWebProxy px = on ? new WebProxy("127.0.0.1", curHttp) : null;
+            foreach (var x in list) { var v = SubViews.FirstOrDefault(y => y.Id == x.Id); if (v != null) v.Busy(); }
+            var cur = Selected() != null ? St.Srvs.FirstOrDefault(x => x.Key == Selected().Key) : null; string before = cur != null ? cur.Json + cur.Link : null;
+            var res = await Task.Run(() =>
+            {
+                var r = new List<string>(); string hw = null;
+                try { hw = St.Hwid(how); } catch { }
+                foreach (var x in list) { var e = St.Update(x, ua, hw, ins, px); r.Add(x.Name + ": " + (e == null ? "серверов " + x.Count : e)); }
+                foreach (var pr in St.Subs.Where(x => !string.IsNullOrEmpty(x.Routing)).Select(x => x.Routing).Distinct().ToList())
+                {
+                    try { var e = St.FetchGeo(Store.J.DeserializeObject(pr) as Dictionary<string, object>, px); if (e != null) r.Add("базы списков: " + e); } catch { }
+                }
+                try { St.Save(); } catch (Exception e) { r.Add("не сохранить: " + e.Message); }
+                return r;
+            });
+            foreach (var r in res) Note("подписка " + r);
+            updating = false; ReloadBtn.IsEnabled = UpdAllBtn.IsEnabled = true;
+            LoadLines(); ShowSubs(); ShowModeHint(); PingAll();
+            var now = Selected() != null ? St.Srvs.FirstOrDefault(x => x.Key == Selected().Key) : null;
+            if (on && before != null && (now == null || now.Json + now.Link != before)) { Note("сервер в подписке изменился — переподключаю"); ApplySoon(); }
+        }
+        async Task ImportIncy(bool user)
+        {
+            if (!IncyImportable()) { Note("импорт из INCY недоступен"); return; }
+            ImportBtn.IsEnabled = false;
+            string r = await Task.Run(() => Run(Py, "-X utf8 -I \"" + P("incy-import.py") + "\"", 30000));
+            ImportBtn.IsEnabled = true;
+            int n = 0;
+            try
+            {
+                var last = (r ?? "").Trim().Split('\n').Last().Trim();
+                foreach (Dictionary<string, object> d in J.Deserialize<object[]>(last))
+                {
+                    var u = Str(d, "url"); if (!u.StartsWith("http") || St.Subs.Any(x => x.Url == u)) continue;
+                    var sb = St.AddSub(u); if (Str(d, "name") != "") sb.Name = Str(d, "name"); n++;
+                }
+                St.Save();
+            }
+            catch { Note("INCY: подписки не прочитать"); }
+            Note("из INCY добавлено подписок: " + n); ShowSubs();
+            if (user) Toast2(n == 0 ? "Новых подписок в INCY нет" : "Добавлено подписок: " + n);
+            await UpdateSubs(user, null);
+        }
+        async void Add()
+        {
+            var t = AddBox.Text.Trim(); AddHint.Foreground = Ui.Mut;
+            if (t == "") { AddHint.Text = "Вставьте ссылку подписки или серверов."; AddHint.Foreground = Ui.Bad; return; }
+            if (Store.IsLink(t))
+            {
+                int n = St.AddLinks(t); St.Save(); Note("добавлено серверов: " + n);
+                if (n == 0) { AddHint.Text = "Ссылку не удалось разобрать. Проверьте, что она скопирована целиком."; AddHint.Foreground = Ui.Bad; return; }
+                AddBox.Text = ""; LoadLines(); ShowSubs(); PingAll(); CloseSheet(); Toast2("Добавлено серверов: " + n); return;
+            }
+            if (!Regex.IsMatch(t, "^https?://\\S+$", RegexOptions.IgnoreCase)) { AddHint.Text = "Нужна ссылка вида https://… или vless://, vmess://, trojan://, ss://, hysteria2://"; AddHint.Foreground = Ui.Bad; return; }
+            if (St.Subs.Any(x => x.Url == t)) { AddHint.Text = "Эта подписка уже добавлена."; AddHint.Foreground = Ui.Bad; return; }
+            var sb = St.AddSub(t); St.Save(); ShowSubs(); AddHint.Text = "Загружаю подписку…"; AddBtn.IsEnabled = false;
+            await UpdateSubs(true, sb.Id); AddBtn.IsEnabled = true;
+            if (string.IsNullOrEmpty(sb.Error)) { AddBox.Text = ""; CloseSheet(); Toast2("«" + sb.Name + "»: " + Servers(sb.Count)); }
+            else { AddHint.Text = "Подписка сохранена, но не загрузилась: " + sb.Error; AddHint.Foreground = Ui.Bad; }
+        }
+        bool IncyImportable()
+        {
+            return System.IO.File.Exists(Py) && System.IO.File.Exists(P("incy-import.py"))
+                && System.IO.File.Exists(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"incy\incy.db"));
+        }
+        // пора обновлять: прошло время из настроек (или из заголовка подписки, иначе 12 ч) с последней попытки, удачной или нет
+        bool Due(Sub x)
+        {
+            int every = Int("subHours", 0); long h = every > 0 ? every : x.Hours > 0 ? x.Hours : 12;
+            return Store.Now() - Math.Max(x.Updated, x.Tried) > 3600000L * h;
+        }
+        void ShowSubs()
+        {
+            SubViews.Clear(); F<TextBlock>("SubsEmpty").Visibility = St.Subs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var x in St.Subs)
+            {
+                var v = new SubView { Id = x.Id, Name = Brand(x.Name ?? "Подписка") };
+                int n = St.Srvs.Count(y => y.Sub == x.Id);
+                if (St.Subs.Count(y => y.Name == x.Name) > 1)       // одинаковые названия: подсказать по первым серверам
+                    v.Name = Brand(x.Name) + " · " + string.Join(", ", St.Srvs.Where(y => y.Sub == x.Id).Take(2).Select(y => { string c0; bool l0; return Regex.Replace(SplitName(y.Name, out c0, out l0), "^Строго:\\s*", ""); }));
+                v.Info = Servers(n) + (x.Id == Store.Manual ? " · добавлены вручную" : " · " + (x.Updated > 0 ? "обновлена " + Ago(x.Updated) : "ещё не загружена"));
+                var parts = new List<string>();
+                if (x.Total > 0)
+                {
+                    double f = Math.Min(1.0, (x.Up + x.Down) / (double)x.Total);
+                    parts.Add("трафик " + Size(x.Up + x.Down) + " из " + Size(x.Total));
+                    v.BarVis = Visibility.Visible; v.UsedW = new GridLength(Math.Max(f, .002), GridUnitType.Star); v.FreeW = new GridLength(Math.Max(1 - f, .002), GridUnitType.Star);
+                }
+                else if (x.Up + x.Down > 0) parts.Add("трафик " + Size(x.Up + x.Down));
+                if (x.Expire > 0)
+                {
+                    var d = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(x.Expire).ToLocalTime(); int days = (int)Math.Ceiling((d - DateTime.Now).TotalDays);
+                    parts.Add(days < 0 ? "срок закончился " + d.ToString("dd.MM.yyyy") : "до " + d.ToString("dd.MM.yyyy") + (days <= 5 ? " — осталось " + days + " дн." : ""));
+                }
+                if (!string.IsNullOrEmpty(x.Error)) { v.Info2 = "Не обновилась: " + x.Error + "."; v.Info2Brush = Ui.Bad; }
+                else
+                {
+                    var an = (x.Announce ?? "").Trim(); if (an.Length > 160) an = an.Substring(0, 157) + "…";
+                    v.Info2 = string.Join(" · ", parts) + (an != "" ? (parts.Count > 0 ? "\n" : "") + an : ""); v.Info2Brush = Ui.Mut;
+                }
+                v.Info2Vis = v.Info2 != "" ? Visibility.Visible : Visibility.Collapsed;
+                v.WebVis = Regex.IsMatch(x.Web ?? "", "^https?://") ? Visibility.Visible : Visibility.Collapsed;
+                v.UpdVis = x.Id == Store.Manual ? Visibility.Collapsed : Visibility.Visible;
+                SubViews.Add(v);
+            }
+        }
+        // подписка Niiiiii VPS: домен сравниваем по отпечатку, чтобы в открытом коде не было адреса серверов
+        static bool OurSub(string url)
+        {
+            try
+            {
+                var h = new Uri(url).Host.ToLowerInvariant().Split('.'); if (h.Length < 2) return false;
+                using (var s = SHA256.Create())
+                    return BitConverter.ToString(s.ComputeHash(Encoding.ASCII.GetBytes(h[h.Length - 2] + "." + h[h.Length - 1]))).Replace("-", "").ToLowerInvariant().StartsWith("3fe80bf3d96f5372");
+            }
+            catch { return false; }
+        }
+        static string Brand(string n) { return Regex.Replace(n ?? "", "^niiiiii", "Niiiiii"); }
+        static string Servers(int n) { int m = n % 100, k = n % 10; return n + (m >= 11 && m <= 14 ? " серверов" : k == 1 ? " сервер" : k >= 2 && k <= 4 ? " сервера" : " серверов"); }
+        static string Ago(long ms)
+        {
+            var t = DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(ms);
+            return t.TotalMinutes < 1 ? "только что" : t.TotalHours < 1 ? (int)t.TotalMinutes + " мин назад" : t.TotalDays < 1 ? (int)t.TotalHours + " ч назад" : (int)t.TotalDays + " дн. назад";
+        }
+        void SubClick(object sender, RoutedEventArgs e)
+        {
+            var b = e.OriginalSource as Button; if (b == null) return;
+            var id = b.Tag as string; var v = SubViews.FirstOrDefault(x => x.Id == id); var sub = St.Get(id); if (sub == null || v == null) return;
+            switch (b.Uid)
+            {
+                case "upd": UpdateSubs(true, id); break;
+                case "web": try { if (Regex.IsMatch(sub.Web ?? "", "^https?://")) Process.Start(sub.Web); } catch { } break;
+                case "del": foreach (var x in SubViews) x.Confirm = false; v.Confirm = true; break;
+                case "no": v.Confirm = false; break;
+                case "yes":
+                    bool cur = Selected() != null && Selected().SubId == id;
+                    St.Remove(id); St.Save(); Note("подписка удалена: " + sub.Name); LoadLines(); ShowSubs(); ShowModeHint();
+                    if (cur && on) { if (Selected() == null) Disconnect(); else ApplySoon(); }
+                    break;
+            }
+        }
+
+        // ---------- списки и режим ----------
+        void ShowList()
+        {
+            loading = true;
+            listShown = ListDirect.IsChecked == true ? "direct" : ListBlock.IsChecked == true ? "block" : "proxy";
+            var l = listShown == "direct" ? St.L.Direct : listShown == "block" ? St.L.Block : St.L.Proxy;
+            ListText.Text = string.Join("\r\n", l); loading = false; ListHint.Text = Counts();
+        }
+        string Counts() { return "Через сервер: " + St.L.Proxy.Count + " · напрямую: " + St.L.Direct.Count + " · блокировать: " + St.L.Block.Count; }
+        void SaveList()
+        {
+            var items = ListText.Text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x != "").Distinct().ToList();
+            if (listShown == "direct") St.L.Direct = items; else if (listShown == "block") St.L.Block = items; else St.L.Proxy = items;
+            St.Save(); loading = true; ListText.Text = string.Join("\r\n", items); loading = false;
+            ListHint.Text = "Сохранено. " + Counts(); Note("списки сохранены: " + Counts());
+            ApplySoon();
+        }
+        void ShowModeHint()
+        {
+            var m = Txt("mode", "sub"); var l = Selected(); var sv = l != null ? St.Srvs.FirstOrDefault(x => x.Key == l.Key) : null;
+            var pr = sv != null ? St.Profile(sv) : null;
+            string t;
+            if (m == "global") t = "Через сервер идёт всё, кроме домашней сети. Свои правила по-прежнему действуют.";
+            else if (m == "split")
+                t = pr != null ? "Через сервер — заблокированные сайты и сервисы из списка подписки (" + Store.Strs(pr.Get("ProxySites")).Count + " групп сайтов, " + Store.Strs(pr.Get("ProxyIp")).Count + " групп адресов). Остальное напрямую."
+                               : "В подписке нет списка блокировок, поэтому действуют её правила.";
+            else t = sv != null && sv.Json != null ? "Действуют правила продавца подписки: обычно российские сайты и игры идут напрямую, остальное — через сервер." : "Для отдельных серверов — по списку блокировок подписки, если он есть.";
+            ModeHint.Text = t;
+            ChipModeText.Text = m == "global" ? "Весь трафик" : m == "split" ? "Только заблокированное" : "По подписке";
+        }
+
+        // пинг серверов: адрес сервера узнаём один раз (кэш), затем две попытки и берём лучшую — первая с холодным DNS и путём давала 600 мс;
+        // в TUN проверка идёт мимо адаптера ядра, через настоящий адаптер, иначе ICMP не проходит, а TCP «соединяется» сразу с самим ядром
+        bool pinging;
+        void PingAll() { PingAll(false); }
+        async void PingAll(bool quiet)
+        {
+            if (pinging) return; pinging = true;
+            try
+            {
+                var src = on && curTun ? await Task.Run(() => Phys()) : null;
+                await Task.WhenAll(Lines.ToList().Select(async line =>
+                {
+                    if (!quiet || string.IsNullOrEmpty(line.Ping)) { line.Ping = "…"; line.PingBrush = Ui.Mut; }
+                    int ms = await Task.Run(() => LinePing(line, src));
+                    line.Ping = ms < 0 ? "нет связи" : ms + " мс"; line.PingBrush = ms < 0 ? Ui.Bad : ms < 80 ? Ui.Good : ms < 200 ? Ui.Warn : Ui.Bad;
+                }));
+                // без ответа — ещё раз через 3 с: сразу после запуска Windows сеть и DNS бывают ещё не готовы
+                var miss = Lines.Where(l => l.Ping == "нет связи").ToList();
+                if (miss.Count > 0)
+                {
+                    await Task.Delay(3000);
+                    await Task.WhenAll(miss.Select(async line =>
+                    {
+                        int ms = await Task.Run(() => LinePing(line, src));
+                        if (ms >= 0) { line.Ping = ms + " мс"; line.PingBrush = ms < 80 ? Ui.Good : ms < 200 ? Ui.Warn : Ui.Bad; }
+                    }));
+                }
+                if (!quiet) ShowLine(Selected());
+            }
+            finally { pinging = false; }
+        }
+        static readonly Dictionary<string, IPAddress> dnsCache = new Dictionary<string, IPAddress>();
+        static IPAddress Resolve(string host)
+        {
+            IPAddress ip; if (IPAddress.TryParse(host, out ip)) return ip;
+            lock (dnsCache) if (dnsCache.TryGetValue(host, out ip)) return ip;
+            try
+            {
+                var t = Dns.GetHostAddressesAsync(host); if (!t.Wait(4000)) return null;
+                ip = t.Result.FirstOrDefault(x => x.AddressFamily == AddressFamily.InterNetwork) ?? t.Result.FirstOrDefault();
+            }
+            catch { return null; }
+            if (ip != null) lock (dnsCache) dnsCache[host] = ip;
+            return ip;
+        }
+        class Src { public IPAddress Ip; public int Index; }
+        // настоящий адаптер: включён, есть шлюз IPv4, не наш TUN
+        static Src Phys()
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                if (ni.Name == "Niiiiii" || ni.Description.IndexOf("Wintun", StringComparison.OrdinalIgnoreCase) >= 0 || ni.Description.IndexOf("Niiiiii", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                var p = ni.GetIPProperties();
+                if (!p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any))) continue;
+                var a = p.UnicastAddresses.FirstOrDefault(u => u.Address.AddressFamily == AddressFamily.InterNetwork);
+                if (a != null) { try { return new Src { Ip = a.Address, Index = p.GetIPv4Properties().Index }; } catch { } }
+            }
+            return null;
+        }
+        static int LinePing(Line l, Src src)
+        {
+            var ip = Resolve(l.Host); if (ip == null) return -1;
+            int best = -1;
+            for (int i = 0; i < 2; i++)
+            {
+                int ms = l.Udp ? Icmp(ip, src) : TcpPing(ip, l.Port, src);
+                if (ms >= 0 && (best < 0 || ms < best)) best = ms;
+            }
+            return best;
+        }
+        [DllImport("iphlpapi.dll", SetLastError = true)] static extern IntPtr IcmpCreateFile();
+        [DllImport("iphlpapi.dll")] static extern bool IcmpCloseHandle(IntPtr h);
+        [DllImport("iphlpapi.dll", SetLastError = true)] static extern uint IcmpSendEcho2Ex(IntPtr h, IntPtr ev, IntPtr apc, IntPtr ctx, uint src, uint dst, byte[] data, ushort size, IntPtr opts, byte[] reply, uint replySize, uint timeout);
+        static int Icmp(IPAddress ip, Src src)
+        {
+            if (ip.AddressFamily != AddressFamily.InterNetwork) return -1;
+            var h = IcmpCreateFile(); if (h == IntPtr.Zero || h == (IntPtr)(-1)) return -1;
+            try
+            {
+                var data = new byte[32]; var reply = new byte[256];
+                uint s = src != null ? BitConverter.ToUInt32(src.Ip.GetAddressBytes(), 0) : 0, d = BitConverter.ToUInt32(ip.GetAddressBytes(), 0);
+                if (IcmpSendEcho2Ex(h, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, s, d, data, (ushort)data.Length, IntPtr.Zero, reply, (uint)reply.Length, 2500) == 0) return -1;
+                return BitConverter.ToUInt32(reply, 4) == 0 ? (int)BitConverter.ToUInt32(reply, 8) : -1;   // Status, RoundTripTime
+            }
+            catch { return -1; }
+            finally { IcmpCloseHandle(h); }
+        }
+        static int TcpPing(IPAddress ip, int port, Src src)
+        {
+            try
+            {
+                using (var s = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp))
+                {
+                    if (src != null && ip.AddressFamily == AddressFamily.InterNetwork)
+                    {
+                        s.SetSocketOption(SocketOptionLevel.IP, (SocketOptionName)31, IPAddress.HostToNetworkOrder(src.Index));   // IP_UNICAST_IF
+                        s.Bind(new IPEndPoint(src.Ip, 0));
+                    }
+                    var sw = Stopwatch.StartNew(); var ar = s.BeginConnect(ip, port, null, null);
+                    if (!ar.AsyncWaitHandle.WaitOne(2500) || !s.Connected) return -1;
+                    s.EndConnect(ar); return (int)sw.ElapsedMilliseconds;
+                }
+            }
+            catch { return -1; }
+        }
+        static int TcpPing(string host, int port)
+        {
+            try
+            {
+                using (var s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp))
+                {
+                    var sw = Stopwatch.StartNew(); var ar = s.BeginConnect(host, port, null, null);
+                    if (!ar.AsyncWaitHandle.WaitOne(2500) || !s.Connected) return -1;
+                    s.EndConnect(ar); return (int)sw.ElapsedMilliseconds;
+                }
+            }
+            catch { return -1; }
+        }
+
+        // ---------- включение ----------
+        bool incyNow, incyApp, incyChecking;
+        bool IncyBlock() { return incyNow; }
+        static bool IncyRunning() { return Process.GetProcessesByName("incy").Length > 0; }
+        static bool IncyTun()
+        {
+            try { return NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name == "tun_incy" && n.OperationalStatus == OperationalStatus.Up); } catch { return false; }
+        }
+        // проверка INCY в фоне (перебор сетевых адаптеров долгий — не в окне)
+        async Task Incy()
+        {
+            if (incyChecking) return; incyChecking = true;
+            var r = await Task.Run(() => { bool a = IncyRunning(); return new[] { a, a || IncyTun() }; });
+            incyChecking = false; incyApp = r[0]; incyNow = r[1];
+            bool app = incyApp, b = incyNow;
+            IncyBanner.Visibility = b ? Visibility.Visible : Visibility.Collapsed;
+            PowerBtn.LayoutTransform = b ? new ScaleTransform(.8, .8) : Transform.Identity; PowerBtn.Opacity = b ? .5 : 1;
+            if (!on && !busy) SubText.Text = b ? "Сначала закройте INCY" : Lines.Count == 0 ? "Добавьте сервер, чтобы подключиться" : "Нажмите, чтобы подключиться";
+            IncyText.Text = app ? "INCY запущен и перехватывает трафик. Закройте его: щёлкните правой кнопкой по значку INCY у часов и выберите «Выход»."
+                                : "Сетевой адаптер INCY ещё активен. Подождите несколько секунд.";
+            if (b && on && !busy) { Note("запущен INCY — отключаюсь"); Disconnect(); }
+        }
+
+        async void Connect()
+        {
+            if (busy || on) return;
+            await Incy(); if (incyNow) { Flash(); return; }
+            var l = Selected(); if (l == null) { OpenSheet(null); return; }
+            if (Tun)
+            {
+                if (!System.IO.File.Exists(P("wintun.dll"))) { Toast2("Для режима TUN нужен файл wintun.dll рядом с программой.", true); return; }
+                if (!Admin) { Elevate(true); return; }
+            }
+            busy = true; SetBusy("Подключение…");
+            try
+            {
+                Recover();
+                var prev = SysProxy.Read();
+                if (Convert.ToString(prev["srv"]).StartsWith("127.0.0.1:" + Int("http", 10871))) { prev["en"] = 0; prev["srv"] = ""; }
+                await StartXray(l);
+                bool env = OptEnvProxy.IsChecked == true && !Tun; if (env) prev["env"] = EnvProxy.Read();
+                SaveState(prev, false); Guard(true);
+                if (!Tun) SysProxy.Set(1, "127.0.0.1:" + curHttp, Bypass());   // в TUN весь трафик и так идёт в ядро
+                if (env) { int hp = curHttp; await Task.Run(() => EnvProxy.Set(hp)); }
+                bool dc = false;
+                if (dcWant && Discord.Installed())
+                {
+                    SubText.Text = "Перезапускаю Discord…";
+                    int sp = curSocks; string r = await Task.Run(() => Discord.On(P("dvp"), sp)); dc = r == null; Note(r ?? "Discord: чат, голос и стримы через сервер");
+                }
+                SaveState(prev, dc); discordOn = dc;
+                on = true; since = DateTime.Now; total = 0; Note("включено: " + l.Full + " · режим " + Txt("mode", "sub"));
+                proxyAt = DateTime.Now; staleOff = false;
+                SetOn(); Toast("Подключено", l.Name + (dc ? " · Discord через сервер" : "")); await Task.Delay(1200); SelfTest(); PingAll(true); ShowStale();
+            }
+            catch (Exception e)
+            {
+                var msg = e is CfgError ? "сервер или настройки не приняты: " + e.Message : e.Message;
+                Toast("Не удалось подключиться", msg); Note("ошибка подключения: " + msg); ShutdownCore(); SetOff(); SubText.Text = "Не удалось подключиться"; Toast2("Не удалось подключиться. Попробуйте другой сервер — подробности в журнале.", true);
+            }
+            finally { busy = false; }
+        }
+        // конфиг собираем и проверяем (xray -test) до остановки прежнего: при ошибке старое продолжает работать
+        async Task StartXray(Line l)
+        {
+            var sv = St.Srvs.FirstOrDefault(x => x.Key == l.Key); if (sv == null) throw new Exception("сервера нет в подписке — обновите подписки");
+            var o = MakeOpt(); string geo;
+            Dictionary<string, object> c;
+            try { c = St.Build(sv, o, out geo); } catch (Exception e) { throw new CfgError("не собрать конфиг: " + e.Message); }
+            var tmp = P("run.new.json"); System.IO.File.WriteAllText(tmp, Store.Json(c), new UTF8Encoding(false));
+            string t = await Task.Run(() => Run(P("xray.exe"), "run -test -config \"" + tmp + "\"", 15000, geo));
+            if (t == null || !t.Contains("Configuration OK"))
+            {
+                var last = (t ?? "нет ответа").Trim().Split('\n').Last().Trim(); int k = last.IndexOf("> "); if (k > 0) last = last.Substring(k + 2);
+                throw new CfgError(last.Length > 240 ? last.Substring(last.Length - 240) : last);
+            }
+            KillXray(); System.IO.File.Copy(tmp, P("run.json"), true); System.IO.File.Delete(tmp);
+            var psi = new ProcessStartInfo(P("xray.exe"), "run -config \"" + P("run.json") + "\"") { WorkingDirectory = Dir, UseShellExecute = false, CreateNoWindow = true };
+            psi.EnvironmentVariables["XRAY_LOCATION_ASSET"] = geo;
+            xr = Process.Start(psi); Boost(xr, ProcessPriorityClass.High);
+            int hp = o.Http;
+            bool ok = await Task.Run(() => { for (int i = 0; i < 40; i++) { if (xr.HasExited) return false; if (TcpPing(IPAddress.Loopback, hp, null) >= 0) return true; Thread.Sleep(200); } return false; });
+            if (!ok) { KillXray(); throw new Exception("ядро не запустилось, подробности в журнале"); }
+            curHttp = o.Http; curSocks = o.Socks; apiPort = o.Api; curTun = o.Tun;
+        }
+        async Task Restart()
+        {
+            var l = Selected(); if (l == null) return; busy = true; SetBusy("Переключение…");
+            try
+            {
+                int oldSocks = curSocks;
+                await StartXray(l); var st = LoadState(); if (st != null) { st["pid"] = xr.Id; Save(StateF, st); }
+                if (!curTun) SysProxy.Set(1, "127.0.0.1:" + curHttp, Bypass());
+                if (st != null && st.ContainsKey("env")) { int hp = curHttp; await Task.Run(() => EnvProxy.Set(hp)); }
+                if (discordOn && oldSocks != curSocks) { int sp = curSocks; await Task.Run(() => Discord.On(P("dvp"), sp)); }
+                since = DateTime.Now; total = 0; Note("подключено: " + l.Full); SetOn(); await Task.Delay(1200); Check();
+            }
+            catch (CfgError e)
+            {
+                Note("не принято, работает прежнее: " + e.Message);
+                if (xr != null && !xr.HasExited) { SetOn(); Toast2("Не удалось применить настройки. Работает прежний сервер.", true); Toast("Настройки не приняты", e.Message); }
+                else { ShutdownCore(); on = false; SetOff(); }
+            }
+            catch (Exception e) { Note("ошибка переключения: " + e.Message); ShutdownCore(); on = false; SetOff(); SubText.Text = e.Message; }
+            finally { busy = false; }
+        }
+        void ApplySoon() { if (on) applyAt = DateTime.Now.AddSeconds(1); }
+        async void Disconnect()
+        {
+            if (busy) return; busy = true; SetBusy("Отключение…");
+            await Task.Run(() => ShutdownCore());
+            on = false; busy = false; discordOn = false; Note("отключено"); SetOff(); Toast("Отключено", "Настройки прокси Windows восстановлены"); Check();
+        }
+        void Shutdown() { if (on || System.IO.File.Exists(StateF)) ShutdownCore(); on = false; }
+        // выключение без окна: Discord обратно, прокси Windows и переменные прокси как были, свой xray остановить
+        void ShutdownCore() { Undo(Dir, Int("http", 10871)); xr = null; }
+        static void Undo(string dir, int http)
+        {
+            var sf = System.IO.Path.Combine(dir, "state.json"); Dictionary<string, object> st = null;
+            try { if (System.IO.File.Exists(sf)) st = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(System.IO.File.ReadAllText(sf)); } catch { }
+            try { if (st != null && st.ContainsKey("discord") && (bool)st["discord"]) Discord.Off(); } catch { }
+            try { if (st != null) SysProxy.Set(Convert.ToInt32(st["en"]), Str(st, "srv"), Str(st, "ovr")); else if (Convert.ToString(SysProxy.Read()["srv"]).StartsWith("127.0.0.1:" + http)) SysProxy.Set(0, "", ""); } catch { }
+            try { if (st != null && st.ContainsKey("env")) EnvProxy.Restore(st["env"]); else if (EnvProxy.Ours(http)) EnvProxy.Restore(null); } catch { }
+            var mine = System.IO.Path.Combine(dir, "xray.exe");
+            foreach (var p in Process.GetProcessesByName("xray"))
+                try { if (string.Equals(p.MainModule.FileName, mine, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(3000); } } catch { }
+            try { System.IO.File.Delete(sf); } catch { }
+            Guard(false);
+        }
+        // для «--restore»: порт HTTP из настроек, остальное — как при выключении
+        public static void RestoreAll()
+        {
+            var dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'); int http = 10871;
+            try { var st = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(System.IO.File.ReadAllText(System.IO.Path.Combine(dir, "settings.json"))); int v; if (int.TryParse(Str(st, "http"), out v)) http = v; } catch { }
+            Undo(dir, http);
+        }
+        // пока подключено — запись RunOnce: если ПК выключится без программы, при следующем входе настройки вернутся
+        static void Guard(bool on)
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\RunOnce"))
+                    if (on) k.SetValue("NiiiiiiConnectRestore", "\"" + Exe + "\" --restore"); else if (k.GetValue("NiiiiiiConnectRestore") != null) k.DeleteValue("NiiiiiiConnectRestore");
+            }
+            catch { }
+        }
+        // после сбоя или выключения ПК: вернуть прокси и Discord, добить свой xray
+        void Recover() { if (System.IO.File.Exists(StateF)) { Note("возврат настроек после прошлого сеанса"); ShutdownCore(); } else KillXray(); }
+        void KillXray()
+        {
+            var mine = P("xray.exe");
+            foreach (var p in Process.GetProcessesByName("xray"))
+            {
+                try { if (string.Equals(p.MainModule.FileName, mine, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(3000); } } catch { }
+            }
+            xr = null;
+        }
+
+        // ---------- проверка и скорость ----------
+        async void Check()
+        {
+            CheckBtn.IsEnabled = false; ExitText.Text = "Проверяю…";
+            bool via = on; int hp = curHttp;
+            string r = await Task.Run(() =>
+            {
+                try
+                {
+                    // два запроса подряд по одному соединению: первый с установкой соединения и TLS (раньше его время и показывали — 600 мс),
+                    // второй — уже чистая задержка до сайта через сервер; показываем лучший
+                    string body = null; long best = -1;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        var q = (HttpWebRequest)WebRequest.Create("https://www.cloudflare.com/cdn-cgi/trace");
+                        q.Proxy = via ? new WebProxy("127.0.0.1", hp) : null; q.Timeout = 12000; q.UserAgent = "curl/8"; q.KeepAlive = true;
+                        var sw = Stopwatch.StartNew();
+                        using (var resp = q.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) body = rd.ReadToEnd();
+                        if (best < 0 || sw.ElapsedMilliseconds < best) best = sw.ElapsedMilliseconds;
+                    }
+                    var m = Regex.Match(body, @"loc=(\w+)"); var loc = m.Success ? m.Groups[1].Value : "?";
+                    return loc + "|" + Country(loc) + " · " + best + " мс";
+                }
+                catch (Exception e) { Note("проверка IP: " + e.Message); return "Нет ответа"; }
+            });
+            var parts = r.Split(new[] { '|' }, 2);
+            if (parts.Length == 2) { ExitFlag.Source = Ui.Flag(parts[0]); ExitFlag.Visibility = Visibility.Visible; r = parts[1]; } else ExitFlag.Visibility = Visibility.Collapsed;
+            exitInfo = r; ExitText.Text = r; CheckBtn.IsEnabled = true; TrayText();
+        }
+        // самопроверка после включения: три адреса через свой прокси; итог — в журнал и в окно
+        async void SelfTest()
+        {
+            var urls = new[] { "https://www.gstatic.com/generate_204", "https://ya.ru/", "https://chatgpt.com/cdn-cgi/trace" };
+            int hp = curHttp;
+            // до трёх попыток с паузой: сразу после включения ядро и Discord ещё перезапускаются
+            Func<string, string> one = u =>
+            {
+                try
+                {
+                    var q = (HttpWebRequest)WebRequest.Create(u); q.Proxy = new WebProxy("127.0.0.1", hp); q.Timeout = 10000; q.AllowAutoRedirect = false; q.UserAgent = "curl/8";
+                    var sw = Stopwatch.StartNew(); using (var r = (HttpWebResponse)q.GetResponse()) return u + " → " + (int)r.StatusCode + " за " + sw.ElapsedMilliseconds + " мс";
+                }
+                catch (WebException e) { var r = e.Response as HttpWebResponse; return u + " → " + (r != null ? ((int)r.StatusCode).ToString() + " (ответ есть)" : "ОШИБКА " + e.Status + ": " + e.Message); }
+                catch (Exception e) { return u + " → ОШИБКА " + e.Message; }
+            };
+            var res = await Task.Run(() => urls.Select(u => { string r = null; for (int i = 0; i < 3; i++) { r = one(u); if (!r.Contains("ОШИБКА")) break; Thread.Sleep(1500); } return r; }).ToList());
+            foreach (var r in res) Note("проверка: " + r);
+            int bad = res.Count(r => r.Contains("ОШИБКА"));
+            if (bad > 0 && on) { ExitText.Text = "Нет связи"; ExitFlag.Visibility = Visibility.Collapsed; Toast("Нет связи через сервер", "Подробности в журнале"); Toast2("Нет связи через сервер. Попробуйте другой.", true); }
+            else Check();
+        }
+        static string Country(string c, bool lower) { var r = Country(c); return lower ? r : r; }
+        static string Country(string c)
+        {
+            switch (c)
+            {
+                case "PL": return "Польша"; case "FI": return "Финляндия"; case "NL": return "Нидерланды"; case "DE": return "Германия";
+                case "RU": return "Россия"; case "SE": return "Швеция"; case "EE": return "Эстония"; case "LV": return "Латвия"; case "LT": return "Литва";
+                case "US": return "США"; case "FR": return "Франция"; case "GB": return "Великобритания"; case "TR": return "Турция"; case "KZ": return "Казахстан";
+                case "AT": return "Австрия"; case "CH": return "Швейцария"; case "JP": return "Япония"; case "UA": return "Украина"; case "IT": return "Италия"; default: return c;
+            }
+        }
+        void Tick()
+        {
+            tick++;
+            if (tick % 3 == 0 && !shot) Incy();
+            if (on && !busy)
+            {
+                var t = DateTime.Now - since; var l = Selected();
+                SubText.Text = string.Format("{0:00}:{1:00}:{2:00}", (int)t.TotalHours, t.Minutes, t.Seconds) + (l != null ? " · " + l.Name : "") + (curTun ? " · TUN" : "");
+                if (xr != null && xr.HasExited) { Note("прокси остановился сам — выключаю"); Disconnect(); return; }
+                if (tick % 2 == 0 && W.IsVisible && W.WindowState != WindowState.Minimized) Stats();
+            }
+            if (CurPage == PageSet && SetLogTab.IsChecked == true && tick % 2 == 0 && W.IsVisible) ShowLog();
+            if (DateTime.Now >= applyAt && !busy) { applyAt = DateTime.MaxValue; if (on) { Note("применяю изменения"); Restart(); } }
+            if (tick % 60 == 30 && !shot && !updating)
+            {
+                if (St.Subs.Any(x => x.Id != Store.Manual && Due(x))) UpdateSubs(false, "*due");
+            }
+        }
+        bool statsBusy; DateTime statsAt = DateTime.MinValue;
+        async void Stats()
+        {
+            if (statsBusy) return; statsBusy = true;
+            string o = await Task.Run(() => Run(P("xray.exe"), "api statsquery --server=127.0.0.1:" + apiPort + " -reset", 3000));
+            statsBusy = false;
+            var now = DateTime.Now; double sec = statsAt == DateTime.MinValue ? 2 : Math.Max(.5, (now - statsAt).TotalSeconds); statsAt = now;
+            long up = 0, down = 0;
+            try
+            {
+                var d = J.Deserialize<Dictionary<string, object>>(o ?? "{}");
+                if (d != null && d.ContainsKey("stat"))
+                    foreach (var s in Store.Arr(d["stat"]).OfType<Dictionary<string, object>>())
+                    {
+                        var n = Str(s, "name").Split(new[] { ">>>" }, StringSplitOptions.None);
+                        if (n.Length < 4 || n[0] != "outbound" || n[1] == "direct" || n[1] == "block" || n[1] == "dns-out" || n[1] == "api") continue;
+                        long v = s.ContainsKey("value") ? Convert.ToInt64(s["value"]) : 0;
+                        if (n[3] == "uplink") up += v; else down += v;
+                    }
+            }
+            catch { return; }
+            total += up + down;
+            if (sec > 8) { SpTotal.Text = Size(total); return; }          // окно было скрыто: скорость за паузу не показываем
+            SpDown.Text = Speed(down / sec); SpUp.Text = Speed(up / sec); SpTotal.Text = Size(total);
+            Push(down / sec, up / sec);
+        }
+        static string Speed(double b) { return b < 1024 * 1024 ? (b * 8 / 1000).ToString("0") + " кбит/с" : (b * 8 / 1e6).ToString("0.0") + " Мбит/с"; }
+        static string Size(long b) { return b < 1 << 20 ? (b / 1024.0).ToString("0") + " КБ" : b < 1L << 30 ? (b / 1048576.0).ToString("0.0") + " МБ" : (b / 1073741824.0).ToString("0.00") + " ГБ"; }
+
+        // ---------- вид ----------
+        void SetOn()
+        {
+            Spin(false); Fade(F<Ellipse>("PowerOn"), 1, 320); PowerIcon.Stroke = Brushes.White;
+            PowerGlow.BeginAnimation(UIElement.OpacityProperty, Glow());
+            StatusText.Text = "Подключено"; SubText.Text = "00:00:00"; if (StatsBox.Visibility != Visibility.Visible) { StatsBox.Visibility = Visibility.Visible; Fade(StatsBox, 1, 300, 0); }
+            Pills(); HistDown.Clear(); HistUp.Clear(); DrawChart(); TrayText(); Nav(true);
+        }
+        static DoubleAnimation Glow()
+        {
+            var a = new DoubleAnimation(.35, .8, TimeSpan.FromSeconds(2.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+            Timeline.SetDesiredFrameRate(a, 24); return a;
+        }
+        void SetOff()
+        {
+            F<Border>("RestartBanner").Visibility = Visibility.Collapsed;
+            Spin(false); PowerGlow.BeginAnimation(UIElement.OpacityProperty, null); PowerGlow.Opacity = 0;
+            Fade(F<Ellipse>("PowerOn"), 0, 260); PowerIcon.Stroke = Ui.Icon;
+            StatusText.Text = "Отключено"; SubText.Text = Lines.Count == 0 ? "Добавьте сервер, чтобы подключиться" : "Нажмите, чтобы подключиться";
+            SpDown.Text = "—"; SpUp.Text = "—"; SpTotal.Text = "—"; StatsBox.Visibility = Visibility.Collapsed;
+            Pills(); HistDown.Clear(); HistUp.Clear(); DrawChart(); TrayText(); Nav(false);
+        }
+        static void Fade(UIElement el, double to, int ms, double from = -1)
+        {
+            var a = from >= 0 ? new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms)) : new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms));
+            a.EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }; el.BeginAnimation(UIElement.OpacityProperty, a);
+        }
+        void Pills()
+        {
+            ShowModeHint(); if (AppsList != null && !shot) ShowApps(null);
+        }
+        void SetBusy(string t)
+        {
+            PowerGlow.BeginAnimation(UIElement.OpacityProperty, null); PowerGlow.Opacity = .2;
+            PowerIcon.Stroke = Ui.Acc; StatusText.Text = t; SubText.Text = Selected() != null ? Selected().Name : ""; Spin(true);
+        }
+        void Nav(bool v) { F<Ellipse>("NavDot").Fill = v ? Ui.Good : Ui.Edge; var t = F<TextBlock>("NavState"); t.Text = v ? "Подключено" : "Отключено"; t.Foreground = v ? Ui.Fg : Ui.Mut; }
+        void Spin(bool v)
+        {
+            if (v) { PowerSpin.Opacity = 1; SpinRot.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.1)) { RepeatBehavior = RepeatBehavior.Forever }); }
+            else { PowerSpin.Opacity = 0; SpinRot.BeginAnimation(RotateTransform.AngleProperty, null); }
+        }
+        void Scale(double k)
+        {
+            var a = new DoubleAnimation(k, TimeSpan.FromMilliseconds(140)) { EasingFunction = new QuadraticEase() };
+            PowerScale.BeginAnimation(ScaleTransform.ScaleXProperty, a); PowerScale.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+        }
+        void Push(double d, double u)
+        {
+            HistDown.Add(d); HistUp.Add(u);
+            while (HistDown.Count > 60) { HistDown.RemoveAt(0); HistUp.RemoveAt(0); }
+            DrawChart();
+        }
+        void DrawChart()
+        {
+            double w = Chart.ActualWidth, h = Chart.ActualHeight - 2; int n = HistDown.Count;
+            if (w <= 0 || n < 2) { ChartFill.Data = ChartDown.Data = ChartUp.Data = null; return; }
+            double max = Math.Max(Math.Max(HistDown.Max(), HistUp.Max()), 16 * 1024) * 1.15;
+            Func<List<double>, bool, Geometry> geo = (hs, fill) =>
+            {
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    Func<int, Point> pt = i => new Point(w * (60 - n + i) / 59.0, 2 + h - h * hs[i] / max);
+                    c.BeginFigure(fill ? new Point(pt(0).X, h + 2) : pt(0), fill, fill);
+                    if (fill) c.LineTo(pt(0), false, false);
+                    for (int i = 1; i < n; i++)
+                    {
+                        Point a = pt(i - 1), b = pt(i); double mx = (a.X + b.X) / 2;
+                        c.BezierTo(new Point(mx, a.Y), new Point(mx, b.Y), b, true, true);
+                    }
+                    if (fill) c.LineTo(new Point(pt(n - 1).X, h + 2), false, false);
+                }
+                g.Freeze(); return g;
+            };
+            ChartFill.Data = geo(HistDown, true); ChartDown.Data = geo(HistDown, false); ChartUp.Data = geo(HistUp, false);
+        }
+
+        // значок у часов: щелчок — окно; правой кнопкой — своё меню (как в окне)
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        void MakeTray()
+        {
+            Tray = new WF.NotifyIcon { Visible = true, Text = "Niiiiii Connect" };
+            try { Tray.Icon = SD.Icon.ExtractAssociatedIcon(Exe); } catch { Tray.Icon = SD.SystemIcons.Application; }
+            MakeTrayMenu();
+            Tray.MouseUp += (s, e) =>
+            {
+                if (e.Button == WF.MouseButtons.Left) W.Dispatcher.BeginInvoke(new Action(ShowWin));
+                else if (e.Button == WF.MouseButtons.Right) W.Dispatcher.BeginInvoke(new Action(() => TrayAt(WF.Control.MousePosition)));
+            };
+            W.Closed += (s, e) => { Tray.Visible = false; Tray.Dispose(); };
+        }
+        void MakeTrayMenu()
+        {
+            // меню у часов открывается от невидимого окна-якоря 1×1 в точке щелчка (координаты в пикселях экрана), правым нижним углом к курсору;
+            // у края экрана WPF берёт следующий вариант. Прежний способ (AbsolutePoint) считал точку от главного окна и уводил меню к нему.
+            TrayMenu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.Custom };
+            TrayMenu.CustomPopupPlacementCallback = (ps, ts, off) => new[] {
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(-ps.Width + 6, -ps.Height + 6), System.Windows.Controls.Primitives.PopupPrimaryAxis.None),
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(-6, -ps.Height + 6), System.Windows.Controls.Primitives.PopupPrimaryAxis.None),
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(-ps.Width + 6, -6), System.Windows.Controls.Primitives.PopupPrimaryAxis.None) };
+            TrayMenu.Closed += (s, e) => { if (trayAnchor != null) trayAnchor.Hide(); };
+            TrayToggle = Item("Подключить", "\uE7E8", () => { if (on) Disconnect(); else Connect(); });
+            TrayMenu.Items.Add(TrayToggle);
+            TrayMenu.Items.Add(Item("Открыть", "\uE8A7", ShowWin));
+            TrayMenu.Items.Add(new Separator());
+            TrayMenu.Items.Add(Item("Отключить и выйти", "\uE7E8", () => W.Close()));
+        }
+        // точка курсора — в пикселях экрана; якорь ставим туда через SetWindowPos, без пересчёта масштаба
+        Window trayAnchor;
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
+        void TrayAt(SD.Point pt)
+        {
+            if (trayAnchor == null)
+            {
+                trayAnchor = new Window { WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ShowInTaskbar = false, Topmost = true,
+                    Width = 1, Height = 1, ResizeMode = ResizeMode.NoResize, Left = -32000, Top = -32000, Title = "" };
+                TrayMenu.PlacementTarget = trayAnchor;
+            }
+            TrayMenu.IsOpen = false; trayAnchor.Show();
+            var h = new WindowInteropHelper(trayAnchor).Handle;
+            SetWindowPos(h, (IntPtr)(-1), pt.X, pt.Y, 1, 1, 0x0040);   // HWND_TOPMOST, SWP_SHOWWINDOW
+            SetForegroundWindow(h);                                    // иначе меню не закроется щелчком мимо
+            TrayMenu.IsOpen = true;
+        }
+        MenuItem Item(string text, string icon, Action act)
+        {
+            var mi = new MenuItem { Header = text, Tag = icon }; mi.Click += (s, e) => act(); return mi;
+        }
+        void ShowWin() { W.Show(); if (W.WindowState == WindowState.Minimized) W.WindowState = WindowState.Normal; W.Activate(); }
+        void TrayText()
+        {
+            if (Tray == null) return;
+            var l = Selected(); var t = "Niiiiii Connect · " + (on ? "подключено" + (l != null ? " · " + l.Name : "") : "отключено");
+            Tray.Text = t.Length > 63 ? t.Substring(0, 63) : t;
+            TrayToggle.Header = on ? "Отключить" : "Подключить";
+        }
+        void Toast(string title, string text)
+        {
+            if (Tray != null && !W.IsVisible) Tray.ShowBalloonTip(3000, title, text, WF.ToolTipIcon.None);
+        }
+        // короткое сообщение внизу окна
+        int snackN;
+        async void Toast2(string text, bool bad = false)
+        {
+            var b = F<Border>("Snack"); F<TextBlock>("SnackText").Text = text; F<TextBlock>("SnackText").Foreground = bad ? Ui.Br("#FFB4B4") : Ui.Fg;
+            int n = ++snackN; b.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)));
+            await Task.Delay(bad ? 6000 : 3200); if (n != snackN) return;
+            b.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(300)));
+        }
+        async void Flash() { for (int i = 0; i < 3; i++) { IncyBanner.Opacity = .4; await Task.Delay(120); IncyBanner.Opacity = 1; await Task.Delay(120); } }
+
+        // ---------- экраны ----------
+        void Go(FrameworkElement page)
+        {
+            if (page == CurPage) return;
+            foreach (var p in new[] { PageMain, PageLines, PageSubs, PageLists, PageSet }) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
+            bool fwd = page != PageMain; CurPage = page;
+            F<FrameworkElement>("BrandBox").Visibility = fwd ? Visibility.Collapsed : Visibility.Visible;
+            F<FrameworkElement>("BackBox").Visibility = fwd ? Visibility.Visible : Visibility.Collapsed;
+            F<Button>("SetBtn").Visibility = page == PageSet ? Visibility.Collapsed : Visibility.Visible;
+            F<TextBlock>("PageTitle").Text = page == PageLines ? "Все серверы" : page == PageSubs ? "Подписки" : page == PageLists ? "Маршруты" : page == PageSet ? "Настройки" : "";
+            if (page == PageSubs) ShowSubs();
+            if (page == PageLines) { var sel = Selected(); if (sel != null) LinesList.ScrollIntoView(sel); }
+            if (page == PageSet) SetPane();
+            Appear(page, fwd ? 14 : -14);
+        }
+        void Back() { Go(CurPage == PageSubs && prevLines ? PageLines : PageMain); prevLines = false; }
+        bool prevLines;
+        // ядро — фоновый процесс: когда игра на переднем плане, Windows снижает ему частоту (EcoQoS) и приоритет, и тормозит весь трафик
+        // через сервер (Discord, браузер). Поднимаем приоритет и отключаем энергосбережение для процесса
+        [StructLayout(LayoutKind.Sequential)] struct PowerThrottling { public uint Version, ControlMask, StateMask; }
+        [DllImport("kernel32.dll")] static extern bool SetProcessInformation(IntPtr h, int cls, ref PowerThrottling info, int size);
+        static void Boost(Process p, ProcessPriorityClass pc)
+        {
+            try { p.PriorityClass = pc; } catch { }
+            try { var t = new PowerThrottling { Version = 1, ControlMask = 1 | 4, StateMask = 0 }; SetProcessInformation(p.Handle, 4, ref t, Marshal.SizeOf(typeof(PowerThrottling))); } catch { }   // EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION: выкл
+        }
+        // ---------- игры напрямую ----------
+        // папки игр: библиотеки Steam (libraryfolders.vdf), установки Epic (манифесты), обычные папки EA, Ubisoft, GOG, Riot.
+        // Путь — в настоящем регистре букв: правило Xray его различает
+        static List<string> GameDirs()
+        {
+            var l = new List<string>();
+            try
+            {
+                var sp = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
+                var libs = new List<string>(); if (!string.IsNullOrEmpty(sp)) libs.Add(sp);
+                var vdf = sp == null ? null : System.IO.Path.Combine(sp, @"steamapps\libraryfolders.vdf");
+                if (vdf != null && System.IO.File.Exists(vdf))
+                    foreach (Match m in Regex.Matches(System.IO.File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\"")) libs.Add(m.Groups[1].Value.Replace(@"\\", @"\"));
+                foreach (var b in libs) l.Add(System.IO.Path.Combine(b, @"steamapps\common"));
+            }
+            catch { }
+            try
+            {
+                var man = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Epic\EpicGamesLauncher\Data\Manifests");
+                if (Directory.Exists(man))
+                    foreach (var f in Directory.GetFiles(man, "*.item"))
+                    {
+                        var m = Regex.Match(System.IO.File.ReadAllText(f), "\"InstallLocation\"\\s*:\\s*\"([^\"]+)\"");
+                        if (m.Success) l.Add(m.Groups[1].Value.Replace(@"\\", @"\").Replace('/', '\\'));
+                    }
+            }
+            catch { }
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            foreach (var d in new[] { pf + @"\Epic Games", pf + @"\EA Games", pf + @"\Electronic Arts", pf86 + @"\Ubisoft\Ubisoft Game Launcher\games", pf86 + @"\GOG Galaxy\Games", @"C:\Riot Games", pf + @"\Riot Games" }) l.Add(d);
+            return l.Select(RealCase).Where(d => d != null).Select(d => d.TrimEnd('\\') + @"\").Distinct(StringComparer.Ordinal).ToList();
+        }
+        static string RealCase(string p)
+        {
+            try
+            {
+                p = System.IO.Path.GetFullPath(p.Replace('/', '\\')); if (!Directory.Exists(p)) return null;
+                var parts = p.TrimEnd('\\').Split('\\'); var cur = parts[0].ToUpperInvariant() + @"\";
+                for (int i = 1; i < parts.Length; i++)
+                {
+                    var hit = Directory.GetDirectories(cur, parts[i]).FirstOrDefault();
+                    cur = hit ?? System.IO.Path.Combine(cur, parts[i]);
+                }
+                return cur;
+            }
+            catch { return null; }
+        }
+        // ---------- режим TUN ----------
+        bool curTun;
+        bool Tun { get { return OptTun != null && OptTun.IsChecked == true; } }
+        static bool Admin { get { try { return new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); } catch { return false; } } }
+        // переключатель на главном экране (11.12): Прокси или TUN
+        void TunPillUpd()
+        {
+            F<TextBlock>("TunText").Text = Tun ? "TUN" : "Прокси";
+            F<TextBlock>("TunIcon").Text = Tun ? "\uE839" : "\uE774";
+        }
+        void TunMenu(Button from)
+        {
+            var m = Menu(from, false);
+            var a1 = Item("Прокси — браузеры и программы с прокси Windows", "", () => { if (Tun) { OptTun.IsChecked = false; SetTun(false); } }); a1.IsChecked = !Tun; m.Items.Add(a1);
+            var a2 = Item("TUN — весь трафик компьютера (нужны права администратора)", "", () => { if (!Tun) { OptTun.IsChecked = true; SetTun(true); } }); a2.IsChecked = Tun; m.Items.Add(a2);
+            m.IsOpen = true;
+        }
+        async void SetTun(bool v)
+        {
+            S["tun"] = v; SaveSettings(); Note("режим TUN: " + (v ? "вкл" : "выкл"));
+            TunPillUpd();
+            if (v && !System.IO.File.Exists(P("wintun.dll"))) { Toast2("Для режима TUN нужен файл wintun.dll рядом с программой.", true); return; }
+            if (!on) { Toast2(v ? "Режим TUN включится при подключении" : "Режим TUN выключен"); return; }
+            if (v && !Admin) { Elevate(true); return; }
+            Disconnect(); for (int i = 0; i < 100 && (on || busy); i++) await Task.Delay(100);
+            Connect();
+        }
+        // права администратора: запускаем себя заново через UAC и выходим; новая копия ждёт, пока эта освободит мьютекс, и подключается
+        void Elevate(bool connect)
+        {
+            var args = "--elevated" + (connect ? " --connect" : "") + (W.IsVisible ? "" : " --autostart");
+            try { Process.Start(new ProcessStartInfo(Exe, args) { Verb = "runas", UseShellExecute = true }); }
+            catch (System.ComponentModel.Win32Exception) { Toast2("Без прав администратора режим TUN не включить.", true); return; }
+            Note("перезапуск с правами администратора для TUN"); W.Close();
+        }
+        void RtPane()
+        {
+            F<FrameworkElement>("RtSitesPane").Visibility = RtAppsTab.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+            F<FrameworkElement>("RtAppsPane").Visibility = RtAppsTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // ---------- свои программы ----------
+        async void SetEnvProxy(bool v)
+        {
+            S["envProxy"] = v; SaveSettings(); if (!on) return;
+            var st = LoadState(); if (st == null) return;
+            if (v && !st.ContainsKey("env"))
+            {
+                st["env"] = EnvProxy.Read(); Save(StateF, st); int hp = curHttp; await Task.Run(() => EnvProxy.Set(hp));
+                Note("переменные прокси для программ: включены"); proxyAt = DateTime.Now; staleOff = false;
+                if (!ShowStale()) Toast2("Включено. Программы, открытые раньше, возьмут прокси после перезапуска.");
+            }
+            else if (!v && st.ContainsKey("env"))
+            {
+                var pv = st["env"]; st.Remove("env"); Save(StateF, st); await Task.Run(() => EnvProxy.Restore(pv));
+                Note("переменные прокси для программ: выключены"); Toast2("Выключено");
+            }
+        }
+        static string ModeName(string m) { return m == "direct" ? "Напрямую" : m == "block" ? "Блокировать" : "Через сервер"; }
+        void ShowApps(IEnumerable<AppRule> src)
+        {
+            Apps.Clear();
+            if (Discord.Installed())
+            {
+                var dx = Discord.Exe();
+                Apps.Add(new AppView { Dc = true, R = new AppRule { Path = dx, Name = "Discord", Mode = dcWant ? "proxy" : "direct" }, Name = "Discord", Icon = AppIcon(dx),
+                    Hint = dcWant ? "Через сервер · чат, голос и стримы" + (on && !discordOn ? " · после переподключения" : "") : "Напрямую",
+                    ModeBrush = dcWant ? Ui.Acc : Ui.Good });
+            }
+            foreach (var r in src ?? St.L.Apps)
+                Apps.Add(new AppView { R = r, Name = r.Name, Icon = AppIcon(r.Path),
+                    Hint = ModeName(r.Mode) + " · " + System.IO.Path.GetFileName(r.Path) + (System.IO.File.Exists(r.Path) ? "" : " · файл не найден"),
+                    ModeBrush = r.Mode == "direct" ? Ui.Good : r.Mode == "block" ? Ui.Bad : Ui.Acc });
+            int own = Apps.Count(x => !x.Dc);
+            var em = F<TextBlock>("AppsEmpty"); em.Visibility = own == 0 ? Visibility.Visible : Visibility.Collapsed; em.Margin = new Thickness(0, Apps.Count > 0 ? 84 : 0, 0, 0);
+            AppsList.VerticalAlignment = own == 0 ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+            AppsList.Visibility = Apps.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+        ImageSource AppIcon(string path)
+        {
+            ImageSource im; if (icons.TryGetValue(path ?? "", out im)) return im;
+            try { using (var ic = SD.Icon.ExtractAssociatedIcon(path)) { var bs = Imaging.CreateBitmapSourceFromHIcon(ic.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); bs.Freeze(); im = bs; } } catch { im = null; }
+            icons[path ?? ""] = im; return im;
+        }
+        static string AppName(string path)
+        {
+            try
+            {
+                var fi = FileVersionInfo.GetVersionInfo(path);
+                foreach (var n in new[] { fi.FileDescription, fi.ProductName }) if (!string.IsNullOrWhiteSpace(n) && n.Trim().Length <= 40) return n.Trim();
+            }
+            catch { }
+            return System.IO.Path.GetFileNameWithoutExtension(path);
+        }
+        void AddApp(string path)
+        {
+            if (St.L.Apps.Any(x => string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase)) || Discord.Mine(path)) { Toast2("Эта программа уже в списке"); return; }
+            var r = new AppRule { Path = path, Name = AppName(path), Mode = "proxy" };
+            St.L.Apps.Add(r); St.Save(); ShowApps(null); ApplySoon(); Note("программа: " + System.IO.Path.GetFileName(path) + " → через сервер");
+            Toast2("Добавлено: " + r.Name);
+        }
+        void AppAddMenu(Button from)
+        {
+            var m = Menu(from, false);
+            m.Items.Add(Item("Выбрать файл…", "\uE8E5", () =>
+            {
+                var d = new Microsoft.Win32.OpenFileDialog { Filter = "Программы (*.exe)|*.exe", Title = "Выберите программу", InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) };
+                if (d.ShowDialog(W) == true) AddApp(d.FileName);
+            }));
+            // открытые сейчас программы с окнами
+            var me = Exe; var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var run = new List<string[]>();
+            foreach (var p in Process.GetProcesses())
+            {
+                try
+                {
+                    if (p.MainWindowHandle == IntPtr.Zero) continue; var f = p.MainModule.FileName;
+                    if (string.Equals(f, me, StringComparison.OrdinalIgnoreCase) || f.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows), StringComparison.OrdinalIgnoreCase) || !seen.Add(f)) continue;
+                    if (St.L.Apps.Any(x => string.Equals(x.Path, f, StringComparison.OrdinalIgnoreCase)) || Discord.Mine(f)) continue;
+                    run.Add(new[] { AppName(f), f });
+                }
+                catch { }
+            }
+            if (run.Count > 0)
+            {
+                m.Items.Add(new Separator());
+                foreach (var x in run.OrderBy(x => x[0]).Take(12)) { var f = x[1]; m.Items.Add(Item(x[0], "", () => AddApp(f))); }
+            }
+            m.IsOpen = true;
+        }
+        void AppMenu(FrameworkElement from, AppView v)
+        {
+            var m = Menu(from, false); var r = v.R;
+            if (v.Dc)
+            {
+                var a1 = Item("Через сервер", "", () => SetDiscord(true)); a1.IsChecked = dcWant; m.Items.Add(a1);
+                var a2 = Item("Напрямую", "", () => SetDiscord(false)); a2.IsChecked = !dcWant; m.Items.Add(a2);
+                m.Items.Add(new Separator());
+                m.Items.Add(Item("Запустить Discord", "\uE768", () => LaunchDiscord()));
+                m.Items.Add(Item("Показать в папке", "\uE838", () => { try { Process.Start("explorer.exe", "/select,\"" + r.Path + "\""); } catch { } }));
+                m.IsOpen = true; return;
+            }
+            foreach (var md in new[] { "proxy", "direct", "block" })
+            {
+                var mode = md; var mi = Item(ModeName(md), "", () => { r.Mode = mode; St.Save(); ShowApps(null); ApplySoon(); Note("программа: " + System.IO.Path.GetFileName(r.Path) + " → " + ModeName(mode).ToLowerInvariant()); });
+                mi.IsChecked = r.Mode == md; m.Items.Add(mi);
+            }
+            m.Items.Add(new Separator());
+            m.Items.Add(Item("Запустить через подключение", "\uE768", () => Launch(r)));
+            m.Items.Add(Item("Показать в папке", "\uE838", () => { try { Process.Start("explorer.exe", "/select,\"" + r.Path + "\""); } catch { } }));
+            m.Items.Add(new Separator());
+            m.Items.Add(Item("Убрать из списка", "\uE74D", () => { St.L.Apps.Remove(r); St.Save(); ShowApps(null); ApplySoon(); }));
+            m.IsOpen = true;
+        }
+        // ---------- перезапуск программ, открытых до подключения (11.12) ----------
+        // Свои программы «через сервер», открытые раньше подключения, прокси не возьмут: переменные и --proxy-server читаются
+        // при запуске. Программы на Chromium/Electron берут прокси Windows на ходу, в TUN весь трафик и так идёт в ядро —
+        // им перезапуск не нужен. Сами ничего не закрываем: показываем полосу с кнопкой
+        DateTime proxyAt = DateTime.MaxValue; bool staleOff;
+        List<KeyValuePair<AppRule, List<Process>>> Stale()
+        {
+            var o = new List<KeyValuePair<AppRule, List<Process>>>();
+            if (!on || Tun) return o;
+            foreach (var r in St.L.Apps)
+            {
+                if (r.Mode != "proxy" || !System.IO.File.Exists(r.Path) || string.Equals(r.Path, Exe, StringComparison.OrdinalIgnoreCase)) continue;
+                if (Chromium(System.IO.Path.GetDirectoryName(r.Path))) continue;
+                var ps = new List<Process>();
+                foreach (var p in Process.GetProcessesByName(System.IO.Path.GetFileNameWithoutExtension(r.Path)))
+                    try { if (string.Equals(p.MainModule.FileName, r.Path, StringComparison.OrdinalIgnoreCase) && p.StartTime < proxyAt) ps.Add(p); } catch { }
+                if (ps.Count > 0) o.Add(new KeyValuePair<AppRule, List<Process>>(r, ps));
+            }
+            return o;
+        }
+        bool ShowStale()
+        {
+            var b = F<Border>("RestartBanner"); var st = staleOff ? null : Stale();
+            if (st == null || st.Count == 0) { b.Visibility = Visibility.Collapsed; return false; }
+            var names = st.Select(x => x.Key.Name).ToList();
+            F<TextBlock>("RestartText").Text = (names.Count == 1 ? names[0] + " открыта" : string.Join(", ", names.Take(3)) + (names.Count > 3 ? " и ещё " + (names.Count - 3) : "") + " открыты")
+                + " до подключения и идёт мимо сервера. Перезапустить?";
+            if (names.Count > 1) F<TextBlock>("RestartText").Text = F<TextBlock>("RestartText").Text.Replace("идёт", "идут");
+            b.Visibility = Visibility.Visible; return true;
+        }
+        // закрываем вежливо (как крестиком окна): программа может спросить о несохранённом. Не закрылась за 8 с — не трогаем
+        async void RestartStale()
+        {
+            var st = Stale(); var btn = F<Button>("RestartBtn"); btn.IsEnabled = false; var left = new List<string>();
+            try
+            {
+                foreach (var x in st)
+                {
+                    foreach (var p in x.Value) { try { if (!p.CloseMainWindow()) { } } catch { } }
+                    bool gone = await Task.Run(() => x.Value.All(p => { try { return p.WaitForExit(8000); } catch { return true; } }));
+                    if (!gone) { left.Add(x.Key.Name); Note("перезапуск: " + x.Key.Name + " не закрылась, оставил"); continue; }
+                    await Task.Delay(400); Note("перезапуск через подключение: " + System.IO.Path.GetFileName(x.Key.Path)); Launch(x.Key);
+                }
+            }
+            finally { btn.IsEnabled = true; }
+            if (left.Count > 0) Toast2("Не закрылась: " + string.Join(", ", left) + ". Закройте её сами и запустите из «Программ».", true);
+            ShowStale();
+        }
+        // запуск с переменными прокси (и --proxy-server для программ на Chromium/Electron): так через подключение идут и те, что не берут прокси Windows
+        async void Launch(AppRule r)
+        {
+            if (!System.IO.File.Exists(r.Path)) { Toast2("Файл программы не найден", true); return; }
+            bool running = Process.GetProcessesByName(System.IO.Path.GetFileNameWithoutExtension(r.Path)).Any(p => { try { return string.Equals(p.MainModule.FileName, r.Path, StringComparison.OrdinalIgnoreCase); } catch { return false; } });
+            if (running) { Toast2(r.Name + " уже открыта. Закройте её и нажмите ▶ снова.", true); return; }
+            if (!on) { Connect(); for (int i = 0; i < 120 && !on; i++) { await Task.Delay(150); if (!busy && !on && i > 3) break; } if (!on) return; }
+            try
+            {
+                if (Admin) { Process.Start("explorer.exe", "\"" + r.Path + "\""); Note("запуск (без прав администратора): " + System.IO.Path.GetFileName(r.Path)); Toast2("Запущено: " + r.Name); return; }
+                var dir = System.IO.Path.GetDirectoryName(r.Path); var u = EnvProxy.Url(curHttp);
+                var psi = new ProcessStartInfo(r.Path) { UseShellExecute = false, WorkingDirectory = dir };
+                psi.EnvironmentVariables["HTTP_PROXY"] = u; psi.EnvironmentVariables["HTTPS_PROXY"] = u; psi.EnvironmentVariables["NO_PROXY"] = "localhost,127.0.0.1,::1";
+                if (Chromium(dir)) psi.Arguments = "--proxy-server=\"" + u + "\"";
+                Process.Start(psi); Note("запуск через подключение: " + System.IO.Path.GetFileName(r.Path)); Toast2("Запущено: " + r.Name);
+            }
+            catch (Exception e) { Note("запуск " + System.IO.Path.GetFileName(r.Path) + ": " + e.Message); Toast2("Не удалось запустить: " + e.Message, true); }
+        }
+        // Discord запускается своим Update.exe; через сервер он пойдёт, если подключено и выбран режим «через сервер»
+        async void LaunchDiscord()
+        {
+            if (Discord.Running()) { Toast2("Discord уже открыт"); return; }
+            if (dcWant && !on) { Connect(); for (int i = 0; i < 120 && !on; i++) { await Task.Delay(150); if (!busy && !on && i > 3) break; } }
+            await Task.Run(() => Discord.Start()); Toast2("Запускаю Discord");
+        }
+        static bool Chromium(string dir)
+        {
+            try { return System.IO.File.Exists(System.IO.Path.Combine(dir, @"resources\app.asar")) || System.IO.Directory.GetFiles(dir, "*.pak").Length > 0; } catch { return false; }
+        }
+        void SetPane()
+        {
+            SetGenPane.Visibility = SetGenTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            SetNetPane.Visibility = SetNetTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            LogPane.Visibility = SetLogTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            if (SetLogTab.IsChecked == true) ShowLog();
+        }
+        static void Appear(FrameworkElement el, double dx)
+        {
+            var tt = el.RenderTransform as TranslateTransform; if (tt == null) { tt = new TranslateTransform(); el.RenderTransform = tt; }
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+        }
+        // «+»: способы добавить сервер
+        void AddMenu(Button from)
+        {
+            var m = Menu(from, false);
+            string clip = ""; try { if (Clipboard.ContainsText()) clip = Clipboard.GetText().Trim(); } catch { }
+            bool clipOk = Store.IsLink(clip) || Regex.IsMatch(clip, "^https?://\\S+$", RegexOptions.IgnoreCase);
+            var paste = Item(clipOk ? "Вставить из буфера" : "Вставить из буфера — там нет ссылки", "\uE77F", () => { AddBox.Text = clip; OpenSheet(null); Add(); });
+            paste.IsEnabled = clipOk; m.Items.Add(paste);
+            m.Items.Add(Item("Ссылка подписки", "\uE71B", () => OpenSheet("Ссылка подписки")));
+            m.Items.Add(Item("Ссылки серверов", "\uE774", () => OpenSheet("Ссылки серверов")));
+            if (IncyImportable()) m.Items.Add(Item("Импорт из INCY", "\uE8B5", () => ImportIncy(true)));
+            m.Items.Add(new Separator());
+            m.Items.Add(Item("Управление подписками", "\uE8FD", () => Go(PageSubs)));
+            m.IsOpen = true;
+        }
+        // меню по центру кнопки (не зависит от системной настройки «меню слева/справа»)
+        static ContextMenu Menu(FrameworkElement from, bool above)
+        {
+            var m = new ContextMenu { PlacementTarget = from, Placement = System.Windows.Controls.Primitives.PlacementMode.Custom };
+            m.CustomPopupPlacementCallback = (ps, ts, off) => new[] { new System.Windows.Controls.Primitives.CustomPopupPlacement(
+                new Point((ts.Width - ps.Width) / 2, above ? -ps.Height + 6 : ts.Height - 2), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal) };
+            return m;
+        }
+        void ModeMenu(Button from)
+        {
+            var m = Menu(from, true);
+            var cur = Txt("mode", "sub");
+            foreach (var x in new[] { new[] { "sub", "По подписке", "ModeSub" }, new[] { "split", "Только заблокированное", "ModeSplit" }, new[] { "global", "Весь трафик", "ModeGlobal" } })
+            {
+                var name = x[2]; var mi = Item(x[1], "", () => F<RadioButton>(name).IsChecked = true); mi.IsChecked = cur == x[0]; m.Items.Add(mi);
+            }
+            m.Items.Add(new Separator());
+            m.Items.Add(Item("Правила для сайтов…", "\uE774", () => { RtSitesTab.IsChecked = true; Go(PageLists); }));
+            m.Items.Add(Item("Программы…", "\uE71D", () => { RtAppsTab.IsChecked = true; Go(PageLists); }));
+            m.Items.Add(new Separator());
+            var tm = Item("Режим TUN", "", () => { OptTun.IsChecked = !Tun; SetTun(OptTun.IsChecked == true); }); tm.IsChecked = Tun; m.Items.Add(tm);
+            m.IsOpen = true;
+        }
+        void OpenSheet(string title)
+        {
+            SheetTitle.Text = title ?? "Добавить"; AddHint.Foreground = Ui.Mut;
+            AddHint.Text = "Ссылка подписки или серверов. Ctrl\u2060+\u2060Enter — добавить.";
+            if (Sheet.Visibility == Visibility.Visible) return;
+            Sheet.Visibility = Visibility.Visible;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            SheetMove.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(60, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
+            Sheet.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+            W.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => { AddBox.Focus(); AddBox.CaretIndex = AddBox.Text.Length; }));
+        }
+        void CloseSheet()
+        {
+            if (Sheet.Visibility != Visibility.Visible) return;
+            var a = new DoubleAnimation(0, TimeSpan.FromMilliseconds(150)); a.Completed += (s, e) => { Sheet.BeginAnimation(UIElement.OpacityProperty, null); Sheet.Visibility = Visibility.Collapsed; };
+            Sheet.BeginAnimation(UIElement.OpacityProperty, a);
+        }
+        // Discord — строка в «Программах» (через сервер — DLL discord-voice-proxy, с голосом и стримами; напрямую — без них); при подключении применяется сразу
+        async void SetDiscord(bool v)
+        {
+            S["discord"] = v; dcWant = v; SaveSettings(); ShowApps(null);
+            if (!on || busy || v == discordOn) { if (!on) Toast2(v ? "Discord пойдёт через сервер при подключении" : "Discord будет работать напрямую"); return; }
+            busy = true; Toast2("Перезапускаю Discord…");
+            int sp = curSocks; string r = await Task.Run(() => { if (v) return Discord.On(P("dvp"), sp); Discord.Off(); return null; });
+            discordOn = v && r == null; var st = LoadState(); if (st != null) { st["discord"] = discordOn; Save(StateF, st); }
+            Note(r ?? (v ? "Discord: через сервер" : "Discord: напрямую")); busy = false; ShowApps(null);
+            Toast2(r ?? (discordOn ? "Discord идёт через сервер" : "Discord работает напрямую"), r != null);
+        }
+        void Note(string s)
+        {
+            var line = DateTime.Now.ToString("HH:mm:ss") + "  " + s;
+            lock (Events) { Events.Add(line); if (Events.Count > 200) Events.RemoveAt(0); }
+            if (!shot) try { System.IO.File.AppendAllText(P("app.log"), DateTime.Now.ToString("dd.MM ") + line + Environment.NewLine, Encoding.UTF8); } catch { }
+        }
+        void ShowLog()
+        {
+            var sb = new StringBuilder(); lock (Events) foreach (var e in Events) sb.AppendLine(e);
+            if (sb.Length > 0) sb.AppendLine(); sb.AppendLine("— журнал ядра Xray —");
+            try
+            {
+                using (var f = new FileStream(P("xray.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (f.Length > 16000) f.Seek(-16000, SeekOrigin.End);
+                    var lines = new StreamReader(f, Encoding.UTF8).ReadToEnd().Split('\n');
+                    foreach (var ln in lines.Skip(Math.Max(0, lines.Length - 60))) sb.AppendLine(ln.TrimEnd());
+                }
+            }
+            catch { sb.AppendLine("Журнал пуст"); }
+            var t = sb.ToString(); if (LogBox.Text != t) { LogBox.Text = t; LogBox.ScrollToEnd(); }
+        }
+
+        // ---------- настройки, состояние, автозапуск ----------
+        void LoadSettings() { try { S = J.Deserialize<Dictionary<string, object>>(System.IO.File.ReadAllText(SetF)) ?? S; } catch { } }
+        void SaveSettings() { if (!shot) Save(SetF, S); }
+        bool Flag(string k, bool d) { object v; return S.TryGetValue(k, out v) && v is bool ? (bool)v : d; }
+        string Txt(string k, string d) { var v = Str(S, k).Trim(); return v == "" ? d : v; }
+        int Int(string k, int d) { int v; return int.TryParse(Str(S, k).Trim(), out v) ? v : d; }
+        const string DefBypass = "<local>;localhost;127.*;10.*;172.16.*;192.168.*";
+        string Bypass() { return Txt("bypass", DefBypass); }
+        int curHttp = 10871, curSocks = 10870, apiPort = 10872;
+        Opt MakeOpt()
+        {
+            var o = new Opt { Socks = Int("socks", 10870), Http = Int("http", 10871), Lan = Flag("lan", false), Sniff = Flag("sniff", true), Mux = Flag("mux", false), MuxN = Int("muxN", 8),
+                Frag = Flag("frag", false), Mode = Txt("mode", "sub"), Ds = Txt("ds", "sub"), DnsRemote = Str(S, "dnsRemote"), DnsLocal = Str(S, "dnsLocal"),
+                FragLen = Txt("fragLen", "100-200"), FragInt = Txt("fragInt", "10-20"), Log = Txt("log", "warning"), LogFile = P("xray.log") };
+            o.Api = 10872; while (o.Api == o.Socks || o.Api == o.Http) o.Api++;
+            o.Tun = Tun && Admin;
+            if (Flag("games", true)) o.Games = GameDirs();
+            return o;
+        }
+        // расширенные настройки: переключатели, поля (сохраняются при уходе из поля или Enter) и сегменты; при работающем режиме — переподключение
+        static readonly string[] AdvKeys = { "socks", "http", "lan", "sniff", "ds", "dnsRemote", "dnsLocal", "frag", "fragLen", "fragInt", "mux", "muxN", "bypass", "subHours", "substart", "hwid", "ua", "insecure", "log" };
+        readonly List<Action> reloadUi = new List<Action>();
+        void BindAdvanced()
+        {
+            Func<string, bool> port = v => { int p; return int.TryParse(v, out p) && p >= 1025 && p <= 65535; };
+            Func<string, bool> range = v => Regex.IsMatch(v, @"^\d{1,4}(-\d{1,4})?$");
+            Func<string, bool> num = v => { int n; return int.TryParse(v, out n) && n >= 0 && n <= 1024; };
+            Func<string, bool> dns = v => Regex.IsMatch(v, @"^(https://\S+|tcp://\S+|[0-9a-fA-F.:]+|localhost)$");
+            Sw("OptLan", "lan", false, true); Sw("OptSniff", "sniff", true, true); Sw("OptFrag", "frag", false, true); Sw("OptMux", "mux", false, true);
+            Sw("OptSubStart", "substart", true, false); Sw("OptInsecure", "insecure", false, false);
+            Tx("SetSocks", "socks", port, true); Tx("SetHttp", "http", port, true); Tx("SetDnsRemote", "dnsRemote", dns, true); Tx("SetDnsLocal", "dnsLocal", dns, true);
+            Tx("SetFragLen", "fragLen", range, true); Tx("SetFragInt", "fragInt", range, true); Tx("SetMuxN", "muxN", v => num(v) && v != "0", true);
+            Tx("SetBypass", "bypass", v => v.Length < 2000, true); Tx("SetSubHours", "subHours", num, false); Tx("SetUa", "ua", v => v.Length < 300, false);
+            Seg("ds", new[] { "DsSub", "DsAsIs", "DsIp", "DsDemand" }, new[] { "sub", "AsIs", "IPIfNonMatch", "IPOnDemand" }, "sub", true);
+            Seg("hwid", new[] { "HwIncy", "HwOwn", "HwOff" }, new[] { "incy", "own", "off" }, "incy", false);
+            Seg("log", new[] { "LogErr", "LogWarn", "LogInfo", "LogDebug" }, new[] { "error", "warning", "info", "debug" }, "warning", true);
+            Seg("mode", new[] { "ModeSub", "ModeSplit", "ModeGlobal" }, new[] { "sub", "split", "global" }, "sub", true);
+            F<Button>("ResetBtn").Click += (s, e) =>
+            {
+                foreach (var k in AdvKeys) S.Remove(k); SaveSettings(); loading = true; foreach (var a in reloadUi) a(); loading = false;
+                Note("параметры подключения сброшены"); Toast2("Параметры подключения сброшены"); ApplySoon();
+            };
+            ShowList(); ShowModeHint();
+        }
+        void Sw(string name, string key, bool def, bool restart)
+        {
+            var c = F<CheckBox>(name); Action load = () => c.IsChecked = Flag(key, def); load(); reloadUi.Add(load);
+            c.Click += (s, e) => { S[key] = c.IsChecked == true; SaveSettings(); if (key == "lan" && c.IsChecked == true) Note("доступ из сети: Windows может спросить разрешение для xray.exe"); if (restart) ApplySoon(); };
+        }
+        void Tx(string name, string key, Func<string, bool> ok, bool restart)
+        {
+            var t = F<TextBox>(name); Action load = () => t.Text = Str(S, key); load(); reloadUi.Add(load);
+            Action commit = () =>
+            {
+                var v = t.Text.Trim(); if (v == Str(S, key).Trim()) return;
+                if (v != "" && !ok(v)) { Note("неверное значение «" + v + "» — оставлено прежнее"); t.Text = Str(S, key); t.BorderBrush = Ui.Bad; return; }
+                if ((key == "socks" || key == "http") && v != "" && v == Txt(key == "socks" ? "http" : "socks", key == "socks" ? "10871" : "10870")) { Note("порты SOCKS и HTTP должны отличаться"); t.Text = Str(S, key); return; }
+                S[key] = v; SaveSettings(); Note("настройка " + key + ": " + (v == "" ? "по умолчанию" : v)); if (restart) ApplySoon();
+            };
+            t.LostKeyboardFocus += (s, e) => commit();
+            t.KeyDown += (s, e) => { if (e.Key == Key.Enter) { commit(); Keyboard.ClearFocus(); } };
+        }
+        void Seg(string key, string[] names, string[] vals, string def, bool restart)
+        {
+            Action load = () => { var v = Txt(key, def); for (int i = 0; i < names.Length; i++) F<RadioButton>(names[i]).IsChecked = vals[i] == v; };
+            load(); reloadUi.Add(load);
+            for (int i = 0; i < names.Length; i++)
+            {
+                var val = vals[i];
+                F<RadioButton>(names[i]).Checked += (s, e) =>
+                {
+                    if (loading || Txt(key, def) == val) return;
+                    S[key] = val; SaveSettings(); Note("настройка " + key + ": " + val); if (key == "mode") ShowModeHint(); if (restart) ApplySoon();
+                };
+            }
+        }
+        void SaveState(Dictionary<string, object> prev, bool dc)
+        {
+            var d = new Dictionary<string, object>(prev); d["pid"] = xr != null ? xr.Id : 0; d["discord"] = dc; Save(StateF, d);
+        }
+        Dictionary<string, object> LoadState() { try { return J.Deserialize<Dictionary<string, object>>(System.IO.File.ReadAllText(StateF)); } catch { return null; } }
+        void Save(string f, Dictionary<string, object> d) { var t = f + ".new"; System.IO.File.WriteAllText(t, J.Serialize(d), Encoding.UTF8); System.IO.File.Copy(t, f, true); System.IO.File.Delete(t); }
+        static string Str(Dictionary<string, object> d, string k) { object v; return d != null && d.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; }
+        const string RunK = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        // автозапуск: значение NiiiiiiConnect (старое NiiiiiiGame — от прежнего имени программы, переносится)
+        static string Exe { get { return Process.GetCurrentProcess().MainModule.FileName; } }
+        bool StartupOn() { using (var k = Registry.CurrentUser.OpenSubKey(RunK)) return k != null && (k.GetValue("NiiiiiiConnect") != null || k.GetValue("NiiiiiiGame") != null); }
+        void SetStartup(bool v)
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(RunK, true))
+            {
+                if (k.GetValue("NiiiiiiGame") != null) k.DeleteValue("NiiiiiiGame");
+                if (v) k.SetValue("NiiiiiiConnect", "\"" + Exe + "\" --autostart"); else if (k.GetValue("NiiiiiiConnect") != null) k.DeleteValue("NiiiiiiConnect");
+            }
+        }
+        static string Run(string exe, string args, int ms, string asset = null)
+        {
+            try
+            {
+                var si = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8 };
+                if (asset != null) si.EnvironmentVariables["XRAY_LOCATION_ASSET"] = asset;
+                var p = Process.Start(si);
+                var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
+                if (!p.WaitForExit(ms)) { try { p.Kill(); } catch { } return null; }
+                return o.Result + e.Result;
+            }
+            catch (Exception x) { return x.Message; }
+        }
+
+        // ---------- снимки окна для проверки вида: --shot файл.png [--tab N] [--demo] ; значок: --icon файл.ico ----------
+        // --shot файл.png [--tab N] [--demo] [--incy] [--sheet] [--max] [--wheel N] — снимок без показа; --look файл.png — то же, но окно на экране (виден акрил)
+        // экраны: 0 главный, 1 серверы, 2 подписки, 3 маршруты, 4 настройки, 5 подключение, 6 журнал, 7 программы (--apps — примеры)
+        async Task Shot()
+        {
+            string path = Args[Array.IndexOf(Args, look ? "--look" : "--shot") + 1]; int ti = Array.IndexOf(Args, "--tab"); int tab = ti >= 0 ? int.Parse(Args[ti + 1]) : 0;
+            foreach (var l in Lines) { l.Ping = (40 + l.Port % 7 + Lines.IndexOf(l) * 9) + " мс"; l.PingBrush = Ui.Good; }
+            ShowLine(Selected());
+            if (tab == 7) { RtAppsTab.IsChecked = true; if (Array.IndexOf(Args, "--apps") >= 0) ShowApps(new[] { @"C:\Windows\System32\curl.exe", @"C:\Windows\notepad.exe", Exe }.Select((f, i) => new AppRule { Path = f, Name = AppName(f), Mode = new[] { "proxy", "direct", "block" }[i] }).ToList()); }
+            if (tab > 0) Go(new[] { PageMain, PageLines, PageSubs, PageLists, PageSet, PageSet, PageSet, PageLists }[tab]);
+            if (tab == 5) SetNetTab.IsChecked = true; if (tab == 6) SetLogTab.IsChecked = true;
+            if (Array.IndexOf(Args, "--demo") >= 0)
+            {
+                discordOn = true; on = true; since = DateTime.Now.AddSeconds(-754); SetOn(); SubText.Text = "00:12:34 · " + (Selected() != null ? Selected().Name : "");
+                var rnd = new Random(7); for (int k = 0; k < 60; k++) Push(1.2e6 + 1.6e6 * Math.Abs(Math.Sin(k / 6.0)) + rnd.NextDouble() * 6e5, 6e4 + rnd.NextDouble() * 1.2e5);
+                ExitFlag.Source = Ui.Flag("PL"); ExitFlag.Visibility = Visibility.Visible; SpDown.Text = "24.6 Мбит/с"; SpUp.Text = "1.2 Мбит/с"; SpTotal.Text = "312 МБ"; ExitText.Text = "Польша · 184 мс";
+            }
+            else { ExitText.Text = "Россия · 42 мс"; ExitFlag.Source = Ui.Flag("RU"); ExitFlag.Visibility = Visibility.Visible; }
+            if (Array.IndexOf(Args, "--tunon") >= 0) { OptTun.IsChecked = true; TunPillUpd(); }
+            if (Array.IndexOf(Args, "--stale") >= 0) { F<TextBlock>("RestartText").Text = "Telegram, Python открыты до подключения и идут мимо сервера. Перезапустить?"; F<Border>("RestartBanner").Visibility = Visibility.Visible; }
+            if (Array.IndexOf(Args, "--incy") >= 0) { IncyBanner.Visibility = Visibility.Visible; PowerBtn.LayoutTransform = new ScaleTransform(.8, .8); IncyText.Text = "Запущен INCY — он перехватывает трафик. Закройте его: значок INCY у часов → Выход."; }
+            if (Array.IndexOf(Args, "--sheet") >= 0) OpenSheet(null);
+            if (Array.IndexOf(Args, "--snack") >= 0) Toast2("Добавлено серверов: 3");
+            if (Array.IndexOf(Args, "--menu") >= 0) ModeMenu(F<Button>("ModePill"));
+            if (Array.IndexOf(Args, "--addmenu") >= 0) AddMenu(F<Button>("AddMenuBtn"));
+            if (Array.IndexOf(Args, "--appmenu") >= 0) { await Task.Delay(300); AppAddMenu(F<Button>("AppAddBtn")); }
+            if (Array.IndexOf(Args, "--max") >= 0) W.WindowState = WindowState.Maximized;
+            SD.Rectangle? trayShot = null; var pt0 = SD.Point.Empty;
+            if (Array.IndexOf(Args, "--tray") >= 0)
+            {   // меню значка у часов, будто щёлкнули правой кнопкой у правого нижнего угла экрана
+                MakeTrayMenu(); TrayMenu.StaysOpen = true; TrayToggle.Header = "Подключить"; var sc = WF.Screen.PrimaryScreen.WorkingArea; var pt = new SD.Point(sc.Right - 300, sc.Bottom - 120); pt0 = pt;
+                await Task.Delay(400); TrayAt(pt); trayShot = Array.IndexOf(Args, "--full") >= 0 ? WF.Screen.PrimaryScreen.Bounds : new SD.Rectangle(pt.X - 560, pt.Y - 420, 620, 480);
+            }
+            int wi = Array.IndexOf(Args, "--wheel");
+            if (wi >= 0)
+            {   // колёсико над списком: проверка плавной прокрутки (тем же путём, что от мыши)
+                await Task.Delay(500); var lb = tab == 1 ? LinesList : QuickList;
+                var it = (UIElement)lb.ItemContainerGenerator.ContainerFromIndex(1) ?? lb;
+                for (int n = int.Parse(Args[wi + 1]); n > 0; n--) { it.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent, Source = it }); await Task.Delay(40); }
+            }
+            await Task.Delay(look ? 1400 : 500);
+            if (look && trayShot != null)
+            {
+                var r = trayShot.Value; using (var bmp = new SD.Bitmap(r.Width, r.Height)) { using (var g = SD.Graphics.FromImage(bmp)) g.CopyFromScreen(r.X, r.Y, 0, 0, r.Size); using (var g = SD.Graphics.FromImage(bmp)) g.FillEllipse(SD.Brushes.Red, pt0.X - r.X - 4, pt0.Y - r.Y - 4, 8, 8); bmp.Save(path, SD.Imaging.ImageFormat.Png); }
+            }
+            else if (look && W.WindowState == WindowState.Maximized)
+            {
+                var m = PresentationSource.FromVisual(W).CompositionTarget.TransformToDevice; var wa = SystemParameters.WorkArea;
+                int x = (int)(wa.Left * m.M11), y = (int)(wa.Top * m.M22), w = (int)(wa.Width * m.M11), h = (int)(wa.Height * m.M22);
+                using (var bmp = new SD.Bitmap(w, h)) { using (var g = SD.Graphics.FromImage(bmp)) g.CopyFromScreen(x, y, 0, 0, new SD.Size(w, h)); bmp.Save(path, SD.Imaging.ImageFormat.Png); }
+            }
+            else if (look)
+            {   // снимок экрана вокруг окна: виден настоящий фон, тень и меню
+                var src = PresentationSource.FromVisual(W); var m = src.CompositionTarget.TransformToDevice;
+                int x = (int)((W.Left - 24) * m.M11), y = (int)((W.Top - 24) * m.M22), w = (int)((W.ActualWidth + 48) * m.M11), h = (int)((W.ActualHeight + 48) * m.M22);
+                using (var bmp = new SD.Bitmap(w, h)) { using (var g = SD.Graphics.FromImage(bmp)) g.CopyFromScreen(x, y, 0, 0, new SD.Size(w, h)); bmp.Save(path, SD.Imaging.ImageFormat.Png); }
+            }
+            else { var root = (FrameworkElement)W.Content; Ui.Png(Ui.Render(root, root.ActualWidth, root.ActualHeight, 1.5), path); }
+            W.Close();
+        }
+        public static void Ico(string path)
+        {
+            var png = new MemoryStream(); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(Ui.Render(Ui.Logo(256), 256, 256, 1))); enc.Save(png);
+            var b = png.ToArray();
+            using (var f = new BinaryWriter(System.IO.File.Create(path)))
+            {
+                f.Write((short)0); f.Write((short)1); f.Write((short)1);
+                f.Write((byte)0); f.Write((byte)0); f.Write((byte)0); f.Write((byte)0); f.Write((short)1); f.Write((short)32); f.Write(b.Length); f.Write(22);
+                f.Write(b);
+            }
+        }
+    }
+}

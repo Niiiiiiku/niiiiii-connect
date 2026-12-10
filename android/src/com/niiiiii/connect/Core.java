@@ -1,0 +1,449 @@
+package com.niiiiii.connect;
+
+import android.content.Context;
+import android.os.Build;
+import android.util.Base64;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.Socket;
+import java.net.URL;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
+public final class Core {
+    public static final String VER = "1.1.0";
+    static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    static final String MANUAL = "manual";
+    public static final int SOCKS = 10808;
+
+    final File dir;
+    public JSONArray subs, srvs;
+    public JSONObject set;
+    public final Map<String, Integer> pings = new ConcurrentHashMap<>();
+    static Core inst;
+
+    public static synchronized Core get(Context c) { if (inst == null) inst = new Core(c.getApplicationContext()); return inst; }
+
+    Core(Context c) {
+        dir = c.getFilesDir();
+        subs = readArr("subs.json"); srvs = readArr("servers.json");
+        set = readObj("settings.json");
+        try { if (!set.has("mode")) set.put("mode", "sub"); if (!set.has("hwid")) set.put("hwid", true); } catch (JSONException ignored) { }
+    }
+
+    // ---------- файлы ----------
+    String read(String n) {
+        try (InputStream in = new java.io.FileInputStream(new File(dir, n))) { return new String(readAll(in), StandardCharsets.UTF_8); } catch (Exception e) { return null; }
+    }
+    JSONArray readArr(String n) { try { String s = read(n); return s == null ? new JSONArray() : new JSONArray(s); } catch (JSONException e) { return new JSONArray(); } }
+    JSONObject readObj(String n) { try { String s = read(n); return s == null ? new JSONObject() : new JSONObject(s); } catch (JSONException e) { return new JSONObject(); } }
+    void write(String n, String v) {
+        File t = new File(dir, n + ".t");
+        try (FileOutputStream o = new FileOutputStream(t)) { o.write(v.getBytes(StandardCharsets.UTF_8)); } catch (Exception e) { return; }
+        t.renameTo(new File(dir, n));
+    }
+    public synchronized void save() { write("subs.json", subs.toString()); write("servers.json", srvs.toString()); write("settings.json", set.toString()); }
+    static byte[] readAll(InputStream in) throws java.io.IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream(); byte[] buf = new byte[16384]; int n;
+        while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+        return b.toByteArray();
+    }
+
+    String hwid() {
+        String h = read("hwid"); if (h != null && h.trim().length() > 3) return h.trim();
+        h = UUID.randomUUID().toString().toUpperCase(); write("hwid", h); return h;
+    }
+
+    JSONObject sub(String id) {
+        for (int i = 0; i < subs.length(); i++) { JSONObject s = subs.optJSONObject(i); if (s != null && id.equals(s.optString("id"))) return s; }
+        return null;
+    }
+    public static String key(JSONObject s) { return s.optString("sub") + "|" + s.optString("name"); }
+    public JSONObject server(String k) {
+        for (int i = 0; i < srvs.length(); i++) { JSONObject s = srvs.optJSONObject(i); if (key(s).equals(k)) return s; }
+        return srvs.length() > 0 ? srvs.optJSONObject(0) : null;
+    }
+
+    // ---------- добавление и обновление ----------
+    public synchronized String add(String text) throws JSONException {
+        text = text.trim();
+        if (LINK.matcher(text).matches() || text.contains("\n")) {
+            JSONObject m = sub(MANUAL);
+            if (m == null) { m = new JSONObject().put("id", MANUAL).put("name", "Мои серверы").put("url", ""); subs.put(m); }
+            int n = 0; Set<String> have = names(MANUAL);
+            for (String l : text.split("\\r?\\n")) for (String x : l.trim().split("\\s+(?=(?i:vless|vmess|trojan|ss|hysteria2|hy2)://)")) {
+                x = x.trim(); if (!LINK.matcher(x).matches()) continue;
+                JSONArray got = parse(MANUAL, x);
+                for (int i = 0; i < got.length(); i++) { JSONObject s = got.getJSONObject(i); String nm = uniq(s.getString("name"), have); have.add(nm); s.put("name", nm); srvs.put(s); n++; }
+            }
+            m.put("count", names(MANUAL).size()).put("updated", System.currentTimeMillis()); save();
+            return n > 0 ? null : "в тексте нет ссылок серверов";
+        }
+        if (!text.matches("(?i)^https?://.*")) return "это не ссылка подписки и не ссылка сервера";
+        for (int i = 0; i < subs.length(); i++) if (text.equals(subs.getJSONObject(i).optString("url"))) return update(subs.getJSONObject(i));
+        JSONObject s = new JSONObject().put("id", sha(text).substring(0, 10)).put("url", text).put("name", host(text));
+        subs.put(s); String e = update(s);
+        if (e != null && names(s.getString("id")).isEmpty()) { remove(s.getString("id")); }
+        return e;
+    }
+    Set<String> names(String sub) {
+        Set<String> h = new HashSet<>();
+        for (int i = 0; i < srvs.length(); i++) { JSONObject s = srvs.optJSONObject(i); if (sub.equals(s.optString("sub"))) h.add(s.optString("name")); }
+        return h;
+    }
+    public String updateAll() throws JSONException {
+        String err = null;
+        for (int i = 0; i < subs.length(); i++) { String e = update(subs.getJSONObject(i)); if (err == null) err = e; }
+        return err;
+    }
+    public String update(JSONObject s) throws JSONException {
+        if (MANUAL.equals(s.optString("id"))) return null;
+        String body; Map<String, List<String>> h;
+        try {
+            HttpURLConnection q = (HttpURLConnection) new URL(s.getString("url")).openConnection();
+            q.setConnectTimeout(20000); q.setReadTimeout(25000);
+            q.setRequestProperty("User-Agent", "NiiiiiiConnect/" + VER + " (Android)");
+            if (set.optBoolean("hwid", true)) {
+                q.setRequestProperty("X-Hwid", hwid()); q.setRequestProperty("X-Device-OS", "Android");
+                q.setRequestProperty("X-Ver-OS", Build.VERSION.RELEASE); q.setRequestProperty("X-Device-Model", Build.MANUFACTURER + " " + Build.MODEL);
+            }
+            int code = q.getResponseCode();
+            if (code != 200) { s.put("error", "сервер подписки ответил " + code); save(); return s.getString("error"); }
+            try (InputStream in = q.getInputStream()) { body = new String(readAll(in), StandardCharsets.UTF_8); }
+            h = q.getHeaderFields();
+        } catch (Exception e) { s.put("error", String.valueOf(e.getMessage())); save(); return s.getString("error"); }
+        JSONArray list = parse(s.getString("id"), body);
+        if (list.length() == 0) { s.put("error", "в ответе нет серверов"); save(); return s.getString("error"); }
+        String t = hdr(h, "profile-title"); if (!t.isEmpty()) s.put("name", t);
+        String ui = hdr(h, "subscription-userinfo");
+        for (String k : new String[]{"upload", "download", "total", "expire"}) { Matcher m = Pattern.compile(k + "\\s*=\\s*(\\d+)").matcher(ui); s.put(k, m.find() ? Long.parseLong(m.group(1)) : 0); }
+        Matcher m = Pattern.compile("happ://routing/\\w+/([A-Za-z0-9+/=_-]+)").matcher(hdr(h, "routing"));
+        if (m.find()) { try { s.put("routing", new JSONObject(new String(b64(m.group(1)), StandardCharsets.UTF_8))); } catch (Exception ignored) { } }
+        synchronized (this) {
+            JSONArray keep = new JSONArray();
+            for (int i = 0; i < srvs.length(); i++) if (!s.getString("id").equals(srvs.getJSONObject(i).optString("sub"))) keep.put(srvs.get(i));
+            for (int i = 0; i < list.length(); i++) keep.put(list.get(i));
+            srvs = keep;
+        }
+        s.put("count", list.length()).put("updated", System.currentTimeMillis()).put("error", ""); save();
+        return null;
+    }
+    static String hdr(Map<String, List<String>> h, String k) {
+        for (Map.Entry<String, List<String>> e : h.entrySet())
+            if (e.getKey() != null && e.getKey().equalsIgnoreCase(k) && !e.getValue().isEmpty()) {
+                String v = e.getValue().get(0).trim();
+                if (v.startsWith("base64:")) try { v = new String(b64(v.substring(7)), StandardCharsets.UTF_8); } catch (Exception ignored) { }
+                return v;
+            }
+        return "";
+    }
+    public synchronized void remove(String id) throws JSONException {
+        JSONArray a = new JSONArray(), b = new JSONArray();
+        for (int i = 0; i < subs.length(); i++) if (!id.equals(subs.getJSONObject(i).optString("id"))) a.put(subs.get(i));
+        for (int i = 0; i < srvs.length(); i++) if (!id.equals(srvs.getJSONObject(i).optString("sub"))) b.put(srvs.get(i));
+        subs = a; srvs = b; save();
+    }
+
+    // ---------- разбор ----------
+    static JSONArray parse(String sub, String body) {
+        JSONArray out = new JSONArray(); body = body == null ? "" : body.trim();
+        if (body.startsWith("\uFEFF")) body = body.substring(1);
+        Set<String> have = new HashSet<>();
+        try {
+            if (body.startsWith("[") || body.startsWith("{")) {
+                JSONArray arr = body.startsWith("[") ? new JSONArray(body) : new JSONArray().put(new JSONObject(body));
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject c = arr.optJSONObject(i); if (c == null || !c.has("outbounds")) continue;
+                    String nm = uniq(c.optString("remarks", "Сервер " + (out.length() + 1)), have); have.add(nm);
+                    JSONObject s = new JSONObject().put("sub", sub).put("name", nm).put("json", c).put("kind", kind(c));
+                    entry(c, s); out.put(s);
+                }
+                return out;
+            }
+            String text = body;
+            if (!body.contains("://")) text = new String(b64(body), StandardCharsets.UTF_8);
+            for (String l : text.split("\\r?\\n")) {
+                l = l.trim(); if (!LINK.matcher(l).matches()) continue;
+                try {
+                    String[] nm = new String[1]; JSONObject ob = outbound(l, nm);
+                    JSONObject c = new JSONObject().put("outbounds", new JSONArray().put(ob));
+                    String n = uniq(nm[0].isEmpty() ? "Сервер" : nm[0], have); have.add(n);
+                    JSONObject s = new JSONObject().put("sub", sub).put("name", n).put("link", l).put("kind", kind(c));
+                    entry(c, s); out.put(s);
+                } catch (Exception ignored) { }
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+    static void entry(JSONObject c, JSONObject s) throws JSONException {
+        JSONArray o = c.optJSONArray("outbounds");
+        for (int i = 0; o != null && i < o.length(); i++) {
+            JSONObject st = o.optJSONObject(i) == null ? null : o.getJSONObject(i).optJSONObject("settings"); if (st == null) continue;
+            JSONArray v = st.optJSONArray("vnext"); if (v == null) v = st.optJSONArray("servers");
+            JSONObject a = v != null && v.length() > 0 ? v.optJSONObject(0) : st;
+            if (a != null && !a.optString("address").isEmpty()) { s.put("host", a.optString("address")).put("port", a.optInt("port", 443)); return; }
+        }
+        s.put("host", "").put("port", 0);
+    }
+    static String kind(JSONObject c) {
+        JSONArray o = c.optJSONArray("outbounds"); JSONObject x = null;
+        for (int i = 0; o != null && i < o.length(); i++) { JSONObject y = o.optJSONObject(i); if (y == null) continue; String p = y.optString("protocol"); if (!p.equals("freedom") && !p.equals("blackhole") && !p.equals("dns")) { x = y; break; } }
+        if (x == null) return "";
+        String p = x.optString("protocol"); JSONObject ss = x.optJSONObject("streamSettings"); if (ss == null) ss = new JSONObject();
+        String n = p.equals("vless") ? "VLESS" : p.equals("vmess") ? "VMess" : p.equals("trojan") ? "Trojan" : p.equals("shadowsocks") ? "Shadowsocks" : p.equals("hysteria") ? "Hysteria 2" : p;
+        if (!p.equals("hysteria") && ss.optString("security").equals("reality")) n += " Reality"; else if (!p.equals("hysteria") && ss.optString("security").equals("tls")) n += " TLS";
+        String net = ss.optString("network");
+        if (!net.isEmpty() && !net.equals("tcp") && !net.equals("raw") && !net.equals("hysteria")) n += " · " + net;
+        return n;
+    }
+
+    static JSONObject outbound(String link, String[] name) throws Exception {
+        name[0] = "";
+        int hash = link.indexOf('#');
+        if (hash >= 0) { name[0] = URLDecoder.decode(link.substring(hash + 1).replace("+", "%20"), "UTF-8").trim(); link = link.substring(0, hash); }
+        Matcher m = Pattern.compile("^([a-zA-Z0-9]+)://(.*)$", Pattern.DOTALL).matcher(link); if (!m.matches()) throw new Exception("не ссылка");
+        String sch = m.group(1).toLowerCase(), rest = m.group(2);
+        if (sch.equals("vmess")) {
+            JSONObject v = new JSONObject(new String(b64(rest), StandardCharsets.UTF_8));
+            if (name[0].isEmpty()) name[0] = v.optString("ps");
+            Map<String, String> q = new HashMap<>();
+            q.put("type", v.optString("net")); q.put("headerType", v.optString("type")); q.put("host", v.optString("host")); q.put("path", v.optString("path"));
+            q.put("security", v.optString("tls")); q.put("sni", v.optString("sni")); q.put("alpn", v.optString("alpn")); q.put("fp", v.optString("fp"));
+            if ("grpc".equals(q.get("type"))) q.put("serviceName", v.optString("path"));
+            JSONObject u = new JSONObject().put("id", v.optString("id")).put("alterId", v.optInt("aid", 0)).put("security", v.optString("scy", "auto").isEmpty() ? "auto" : v.optString("scy", "auto"));
+            return new JSONObject().put("protocol", "vmess").put("settings", new JSONObject().put("vnext", new JSONArray().put(new JSONObject().put("address", v.optString("add")).put("port", port(v.optString("port"))).put("users", new JSONArray().put(u))))).put("streamSettings", stream(q, "none"));
+        }
+        String query = ""; int qi = rest.indexOf('?'); if (qi >= 0) { query = rest.substring(qi + 1); rest = rest.substring(0, qi); }
+        while (rest.endsWith("/")) rest = rest.substring(0, rest.length() - 1);
+        String user = ""; int at = rest.lastIndexOf('@');
+        if (at >= 0) { user = URLDecoder.decode(rest.substring(0, at).replace("+", "%2B"), "UTF-8"); rest = rest.substring(at + 1); }
+        else if (sch.equals("ss")) { String dec = new String(b64(rest), StandardCharsets.UTF_8); at = dec.lastIndexOf('@'); user = dec.substring(0, at); rest = dec.substring(at + 1); }
+        String host; int port;
+        if (rest.startsWith("[")) { int e = rest.indexOf(']'); host = rest.substring(1, e); port = port(rest.substring(e + 1).replaceFirst("^:", "")); }
+        else { int c = rest.lastIndexOf(':'); host = c >= 0 ? rest.substring(0, c) : rest; port = c >= 0 ? port(rest.substring(c + 1)) : 443; }
+        Map<String, String> q = query(query);
+        if (name[0].isEmpty()) name[0] = host;
+        switch (sch) {
+            case "vless": {
+                JSONObject u = new JSONObject().put("id", user).put("encryption", q.containsKey("encryption") && !q.get("encryption").isEmpty() ? q.get("encryption") : "none");
+                if (q.containsKey("flow") && !q.get("flow").isEmpty()) u.put("flow", q.get("flow"));
+                return new JSONObject().put("protocol", "vless").put("settings", new JSONObject().put("vnext", new JSONArray().put(new JSONObject().put("address", host).put("port", port).put("users", new JSONArray().put(u))))).put("streamSettings", stream(q, "none"));
+            }
+            case "trojan":
+                return new JSONObject().put("protocol", "trojan").put("settings", new JSONObject().put("servers", new JSONArray().put(new JSONObject().put("address", host).put("port", port).put("password", user)))).put("streamSettings", stream(q, "tls"));
+            case "ss": {
+                String mp = user.contains(":") ? user : new String(b64(user), StandardCharsets.UTF_8); int ci = mp.indexOf(':');
+                return new JSONObject().put("protocol", "shadowsocks").put("settings", new JSONObject().put("servers", new JSONArray().put(new JSONObject().put("address", host).put("port", port).put("method", mp.substring(0, ci)).put("password", mp.substring(ci + 1))))).put("streamSettings", stream(q, "none"));
+            }
+            case "hysteria2": case "hy2": {
+                JSONObject tls = new JSONObject().put("serverName", q.getOrDefault("sni", host)).put("alpn", new JSONArray().put("h3"));
+                if ("1".equals(q.get("insecure"))) tls.put("allowInsecure", true);
+                if (q.containsKey("pinSHA256")) tls.put("pinnedPeerCertSha256", q.get("pinSHA256"));
+                JSONObject st = new JSONObject().put("network", "hysteria").put("security", "tls").put("tlsSettings", tls).put("hysteriaSettings", new JSONObject().put("version", 2).put("auth", user));
+                if ("salamander".equals(q.get("obfs"))) st.put("finalmask", new JSONObject().put("udp", new JSONArray().put(new JSONObject().put("type", "salamander").put("settings", new JSONObject().put("password", q.getOrDefault("obfs-password", ""))))));
+                return new JSONObject().put("protocol", "hysteria").put("settings", new JSONObject().put("address", host).put("port", port).put("version", 2)).put("streamSettings", st);
+            }
+        }
+        throw new Exception("протокол не поддерживается: " + sch);
+    }
+    static JSONObject stream(Map<String, String> q, String dsec) throws JSONException {
+        String net = q.getOrDefault("type", "tcp"); if (net.isEmpty()) net = "tcp"; if (net.equals("splithttp")) net = "xhttp";
+        String sec = q.getOrDefault("security", dsec); if (sec.isEmpty()) sec = dsec;
+        String path = q.getOrDefault("path", ""), host = q.getOrDefault("host", "");
+        JSONObject s = new JSONObject().put("network", net).put("security", sec);
+        switch (net) {
+            case "tcp": case "raw":
+                if ("http".equals(q.get("headerType")))
+                    s.put("tcpSettings", new JSONObject().put("header", new JSONObject().put("type", "http").put("request", new JSONObject().put("path", new JSONArray().put(path.isEmpty() ? "/" : path)).put("headers", new JSONObject().put("Host", new JSONArray().put(host))))));
+                break;
+            case "ws": s.put("wsSettings", new JSONObject().put("path", path.isEmpty() ? "/" : path).put("host", host)); break;
+            case "httpupgrade": s.put("httpupgradeSettings", new JSONObject().put("path", path.isEmpty() ? "/" : path).put("host", host)); break;
+            case "grpc": {
+                JSONObject g = new JSONObject().put("serviceName", q.getOrDefault("serviceName", "")).put("multiMode", "multi".equals(q.get("mode")));
+                if (q.containsKey("authority")) g.put("authority", q.get("authority"));
+                s.put("grpcSettings", g); break;
+            }
+            case "xhttp": {
+                JSONObject x = new JSONObject().put("path", path.isEmpty() ? "/" : path).put("mode", q.getOrDefault("mode", "auto").isEmpty() ? "auto" : q.getOrDefault("mode", "auto"));
+                if (!host.isEmpty()) x.put("host", host);
+                if (q.containsKey("extra")) try { x.put("extra", new JSONObject(q.get("extra"))); } catch (JSONException ignored) { }
+                s.put("xhttpSettings", x); break;
+            }
+            case "kcp": case "mkcp":
+                s.put("network", "kcp").put("kcpSettings", new JSONObject().put("header", new JSONObject().put("type", q.getOrDefault("headerType", "none"))).put("seed", q.getOrDefault("seed", ""))); break;
+        }
+        if (sec.equals("tls")) {
+            JSONObject t = new JSONObject().put("serverName", q.getOrDefault("sni", host)).put("fingerprint", q.getOrDefault("fp", "chrome").isEmpty() ? "chrome" : q.getOrDefault("fp", "chrome"));
+            if (q.containsKey("alpn") && !q.get("alpn").isEmpty()) { JSONArray a = new JSONArray(); for (String x : q.get("alpn").split(",")) a.put(x); t.put("alpn", a); }
+            if ("1".equals(q.get("allowInsecure")) || "1".equals(q.get("insecure"))) t.put("allowInsecure", true);
+            if (q.containsKey("pcs")) t.put("pinnedPeerCertSha256", q.get("pcs"));
+            if (q.containsKey("ech")) t.put("echConfigList", q.get("ech"));
+            s.put("tlsSettings", t);
+        } else if (sec.equals("reality")) {
+            JSONObject t = new JSONObject().put("serverName", q.getOrDefault("sni", "")).put("fingerprint", q.getOrDefault("fp", "chrome").isEmpty() ? "chrome" : q.getOrDefault("fp", "chrome"))
+                    .put("publicKey", q.getOrDefault("pbk", "")).put("shortId", q.getOrDefault("sid", ""));
+            if (q.containsKey("spx")) t.put("spiderX", q.get("spx"));
+            if (q.containsKey("pqv")) t.put("mldsa65Verify", q.get("pqv"));
+            s.put("realitySettings", t);
+        }
+        return s;
+    }
+    static Map<String, String> query(String q) throws Exception {
+        Map<String, String> d = new HashMap<>();
+        for (String p : q.split("&")) {
+            if (p.isEmpty()) continue; int e = p.indexOf('=');
+            d.put(URLDecoder.decode(e >= 0 ? p.substring(0, e) : p, "UTF-8"), e >= 0 ? URLDecoder.decode(p.substring(e + 1).replace("+", "%2B"), "UTF-8") : "");
+        }
+        return d;
+    }
+    static int port(String s) { try { return Integer.parseInt(s.trim()); } catch (Exception e) { return 443; } }
+
+    // ---------- конфиг ----------
+    static JSONObject rule(String t, JSONArray dom, JSONArray ip) throws JSONException {
+        JSONObject r = new JSONObject().put("type", "field");
+        if (dom != null) r.put("domain", dom); if (ip != null) r.put("ip", ip);
+        r.put(t.startsWith("b:") ? "balancerTag" : "outboundTag", t.substring(2));
+        return r;
+    }
+    static JSONArray arr(String... a) { JSONArray j = new JSONArray(); for (String x : a) j.put(x); return j; }
+    static boolean catchAll(JSONObject r) {
+        java.util.Iterator<String> it = r.keys();
+        while (it.hasNext()) { String k = it.next(); if (!k.equals("type") && !k.equals("network") && !k.equals("outboundTag") && !k.equals("balancerTag") && !k.equals("ruleTag")) return false; }
+        String n = r.optString("network", "tcp,udp").replace(" ", "");
+        return (r.has("outboundTag") || r.has("balancerTag")) && (n.equals("tcp,udp") || n.equals("udp,tcp"));
+    }
+    static JSONObject dns(JSONObject prof) throws JSONException {
+        if (prof == null) prof = new JSONObject();
+        JSONObject d = new JSONObject().put("servers", new JSONArray()
+                .put(new JSONObject().put("address", prof.optString("DomesticDNSIP", "77.88.8.8").isEmpty() ? "77.88.8.8" : prof.optString("DomesticDNSIP", "77.88.8.8"))
+                        .put("domains", arr("geosite:category-ru", "domain:ru", "domain:su", "domain:xn--p1ai")).put("skipFallback", true))
+                .put(prof.optString("RemoteDns", "https://1.1.1.1/dns-query").isEmpty() ? "https://1.1.1.1/dns-query" : prof.optString("RemoteDns", "https://1.1.1.1/dns-query"))).put("queryStrategy", "UseIPv4");
+        if (prof.optJSONObject("DnsHosts") != null) d.put("hosts", prof.getJSONObject("DnsHosts"));
+        return d;
+    }
+
+    /** конфиг для ядра: свой вход tun (VPN Android) и SOCKS для проверки */
+    public JSONObject build(JSONObject sv) throws Exception {
+        JSONObject sb = sub(sv.optString("sub")); JSONObject prof = sb != null ? sb.optJSONObject("routing") : null;
+        if (prof == null) for (int i = 0; i < subs.length() && prof == null; i++) prof = subs.getJSONObject(i).optJSONObject("routing");
+        String mode = set.optString("mode", "sub"); JSONObject c; String proxy;
+        if (sv.has("json")) {
+            c = new JSONObject(sv.getJSONObject("json").toString()); c.remove("meta"); c.remove("remarks");
+            JSONObject rt = c.optJSONObject("routing"); if (rt == null) c.put("routing", rt = new JSONObject());
+            JSONArray rules = new JSONArray(), cur = rt.optJSONArray("rules"); JSONObject last = null;
+            for (int i = 0; cur != null && i < cur.length(); i++) { JSONObject r = cur.getJSONObject(i); if (r.has("inboundTag")) continue; rules.put(r); if (catchAll(r)) last = r; }
+            String first = "proxy"; JSONArray o = c.getJSONArray("outbounds");
+            for (int i = 0; i < o.length(); i++) { String p = o.getJSONObject(i).optString("protocol"); if (!p.equals("freedom") && !p.equals("blackhole") && !p.equals("dns")) { first = o.getJSONObject(i).optString("tag", "proxy"); break; } }
+            proxy = last != null ? (last.has("balancerTag") ? "b:" + last.getString("balancerTag") : "o:" + last.getString("outboundTag")) : "o:" + first;
+            rt.put("rules", rules);
+        } else {
+            String[] nm = new String[1]; JSONObject ob = outbound(sv.getString("link"), nm); ob.put("tag", "proxy");
+            c = new JSONObject().put("outbounds", new JSONArray().put(ob)).put("routing", new JSONObject().put("rules", new JSONArray())).put("dns", dns(prof));
+            proxy = "o:proxy"; if (mode.equals("sub")) mode = prof != null ? "split" : "global";
+        }
+        JSONArray outs = c.getJSONArray("outbounds");
+        String direct = tag(outs, "freedom", "direct"), block = tag(outs, "blackhole", "block");
+        if (!hasTag(outs, direct)) outs.put(new JSONObject().put("tag", direct).put("protocol", "freedom"));
+        if (!hasTag(outs, block)) outs.put(new JSONObject().put("tag", block).put("protocol", "blackhole"));
+        String dnsOut = null; for (int i = 0; i < outs.length(); i++) if (outs.getJSONObject(i).optString("protocol").equals("dns")) dnsOut = outs.getJSONObject(i).optString("tag", "dns-out");
+        if (dnsOut == null) { dnsOut = "dns-out"; outs.put(new JSONObject().put("tag", dnsOut).put("protocol", "dns")); }
+        JSONObject rt = c.getJSONObject("routing"); JSONArray cur = rt.optJSONArray("rules"), body = new JSONArray();
+        JSONArray dr = new JSONArray();
+        for (int i = 0; cur != null && i < cur.length(); i++) if (dnsOut.equals(cur.getJSONObject(i).optString("outboundTag"))) dr.put(cur.get(i));
+        if (mode.equals("global") || (mode.equals("split") && prof != null)) {
+            for (int i = 0; i < dr.length(); i++) body.put(dr.get(i));
+            body.put(rule("o:" + direct, null, arr("77.88.8.8", "77.88.8.1"))).put(rule(proxy, null, arr("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4")));
+            if (mode.equals("global")) body.put(rule("o:" + direct, null, arr("geoip:private"))).put(rule(proxy, null, null).put("network", "tcp,udp"));
+            else {
+                String ord = prof.optString("RouteOrder", ""); if (ord.isEmpty()) ord = "block-proxy-direct";
+                for (String w : ord.split("-")) {
+                    String t = w.equals("block") ? "o:" + block : w.equals("proxy") ? proxy : "o:" + direct, k = w.equals("block") ? "Block" : w.equals("proxy") ? "Proxy" : "Direct";
+                    JSONArray s = prof.optJSONArray(k + "Sites"), ip = prof.optJSONArray(k + "Ip");
+                    if (s != null && s.length() > 0) body.put(rule(t, s, null)); if (ip != null && ip.length() > 0) body.put(rule(t, null, ip));
+                }
+                body.put(rule("o:" + direct, null, arr("geoip:private")));
+                body.put(rule("true".equalsIgnoreCase(prof.optString("GlobalProxy")) ? proxy : "o:" + direct, null, null).put("network", "tcp,udp"));
+            }
+        } else body = cur != null ? cur : new JSONArray();
+        JSONArray all = new JSONArray().put(new JSONObject().put("type", "field").put("inboundTag", arr("tun-in")).put("port", "53").put("outboundTag", dnsOut));
+        for (int i = 0; i < body.length(); i++) all.put(body.get(i));
+        rt.put("rules", all);
+        if (!rt.has("domainStrategy")) rt.put("domainStrategy", prof != null && !prof.optString("DomainStrategy").isEmpty() ? prof.optString("DomainStrategy") : "IPIfNonMatch");
+        JSONObject sn = new JSONObject().put("enabled", true).put("destOverride", arr("http", "tls", "quic")).put("routeOnly", true);
+        c.put("inbounds", new JSONArray()
+                .put(new JSONObject().put("tag", "tun-in").put("protocol", "tun").put("settings", new JSONObject().put("name", "xray0").put("MTU", 1500)).put("sniffing", sn))
+                .put(new JSONObject().put("tag", "socks-in").put("protocol", "socks").put("listen", "127.0.0.1").put("port", SOCKS).put("settings", new JSONObject().put("udp", true).put("auth", "noauth")).put("sniffing", sn)));
+        c.put("log", new JSONObject().put("loglevel", "warning"));
+        return c;
+    }
+    static String tag(JSONArray outs, String proto, String def) {
+        for (int i = 0; i < outs.length(); i++) { JSONObject o = outs.optJSONObject(i); if (o != null && proto.equals(o.optString("protocol"))) return o.optString("tag", def).isEmpty() ? def : o.optString("tag", def); }
+        return def;
+    }
+    static boolean hasTag(JSONArray outs, String t) { for (int i = 0; i < outs.length(); i++) if (t.equals(outs.optJSONObject(i).optString("tag"))) return true; return false; }
+
+    // ---------- пинг и проверка ----------
+    public void pingAll() {
+        Map<String, List<String>> hosts = new HashMap<>();
+        for (int i = 0; i < srvs.length(); i++) { JSONObject s = srvs.optJSONObject(i); String hp = s.optString("host") + ":" + s.optInt("port"); if (!hosts.containsKey(hp)) hosts.put(hp, new ArrayList<String>()); hosts.get(hp).add(key(s)); }
+        List<Thread> th = new ArrayList<>();
+        for (final Map.Entry<String, List<String>> e : hosts.entrySet()) {
+            Thread t = new Thread(() -> {
+                String hp = e.getKey(); int c = hp.lastIndexOf(':'); Integer best = null;
+                for (int k = 0; k < 2 && c > 0; k++) { Integer v = tcp(hp.substring(0, c), Integer.parseInt(hp.substring(c + 1))); if (v != null && (best == null || v < best)) best = v; }
+                for (String key : e.getValue()) { if (best == null) pings.remove(key); else pings.put(key, best); }
+            });
+            t.start(); th.add(t);
+        }
+        for (Thread t : th) try { t.join(8000); } catch (InterruptedException ignored) { }
+    }
+    static Integer tcp(String host, int port) {
+        if (host.isEmpty()) return null;
+        try (Socket s = new Socket()) { long a = System.nanoTime(); s.connect(new InetSocketAddress(host, port), 2500); return (int) ((System.nanoTime() - a) / 1000000); }
+        catch (Exception e) { return null; }
+    }
+    /** страна выхода через SOCKS ядра (само приложение идёт мимо VPN) */
+    public JSONObject check(boolean on) throws Exception {
+        long a = System.nanoTime();
+        HttpURLConnection q = (HttpURLConnection) new URL("https://www.cloudflare.com/cdn-cgi/trace").openConnection(on ? new Proxy(Proxy.Type.SOCKS, new InetSocketAddress("127.0.0.1", SOCKS)) : Proxy.NO_PROXY);
+        q.setConnectTimeout(10000); q.setReadTimeout(10000);
+        String t; try (InputStream in = q.getInputStream()) { t = new String(readAll(in), StandardCharsets.UTF_8); }
+        Matcher m = Pattern.compile("loc=(\\w+)").matcher(t);
+        return new JSONObject().put("loc", m.find() ? m.group(1) : "?").put("ms", (System.nanoTime() - a) / 1000000);
+    }
+
+    // ---------- мелочи ----------
+    static byte[] b64(String s) {
+        s = s.trim().replace('-', '+').replace('_', '/').replace("\r", "").replace("\n", "");
+        while (s.length() % 4 != 0) s += "=";
+        return Base64.decode(s, Base64.DEFAULT);
+    }
+    static String sha(String s) {
+        try { StringBuilder b = new StringBuilder(); for (byte x : MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8))) b.append(String.format("%02x", x)); return b.toString(); }
+        catch (Exception e) { return "0000000000"; }
+    }
+    static String host(String u) { try { return new URL(u).getHost(); } catch (Exception e) { return "Подписка"; } }
+    static String uniq(String n, Set<String> have) { if (!have.contains(n)) return n; for (int i = 2; ; i++) if (!have.contains(n + " " + i)) return n + " " + i; }
+}

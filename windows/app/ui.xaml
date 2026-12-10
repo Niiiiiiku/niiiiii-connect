@@ -1,0 +1,913 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Niiiiii Connect" Width="440" Height="640" MinHeight="460" MinWidth="400" WindowStyle="SingleBorderWindow" ResizeMode="CanResize"
+        Background="#141219" WindowStartupLocation="CenterScreen" SnapsToDevicePixels="True"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13.5" Foreground="#F2EFF8" UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display">
+  <!-- 11.12, v3: окно NiiiiiiConnect.exe (Niiiiii Connect; исходник NiiiiiiGame.cs). Один главный экран (кнопка, быстрый выбор сервера, переключатели), остальное — отдельные экраны с кнопкой «назад».
+       Рамка — WindowChrome; на Windows 11 22H2+ под окном полупрозрачный акрил (Glass в NiiiiiiGame.cs), на остальных — сплошной фон.
+       Все элементы свои: прокрутка, меню, подсказки, поля. Стили переносятся в ресурсы приложения, поэтому действуют и во всплывающих меню. -->
+  <Window.Resources>
+    <LinearGradientBrush x:Key="Grad" StartPoint="0,0" EndPoint="1,1">
+      <GradientStop Color="#6656EE" Offset="0"/><GradientStop Color="#A650A6" Offset="0.65"/><GradientStop Color="#B8557A" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- ===== прокрутка ===== -->
+    <Style x:Key="ThumbS" TargetType="Thumb">
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Thumb">
+          <Border x:Name="b" CornerRadius="3" Background="#2EFFFFFF" Margin="3"/>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#59FFFFFF"/></Trigger>
+            <Trigger Property="IsDragging" Value="True"><Setter TargetName="b" Property="Background" Value="#7AFFFFFF"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ScrollBar">
+          <Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True"><Track.Thumb><Thumb Style="{StaticResource ThumbS}"/></Track.Thumb></Track></Grid>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto"/><Setter Property="MinWidth" Value="0"/><Setter Property="Height" Value="10"/><Setter Property="MinHeight" Value="10"/>
+          <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="ScrollBar">
+              <Grid Background="Transparent"><Track x:Name="PART_Track"><Track.Thumb><Thumb Style="{StaticResource ThumbS}"/></Track.Thumb></Track></Grid>
+            </ControlTemplate>
+          </Setter.Value></Setter>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="ScrollViewer">
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ScrollViewer">
+          <Grid Background="{TemplateBinding Background}">
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}" CanContentScroll="{TemplateBinding CanContentScroll}"/>
+            <ScrollBar x:Name="PART_VerticalScrollBar" HorizontalAlignment="Right" Margin="0,0,-13,0" Value="{TemplateBinding VerticalOffset}" Maximum="{TemplateBinding ScrollableHeight}"
+                       ViewportSize="{TemplateBinding ViewportHeight}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+            <ScrollBar x:Name="PART_HorizontalScrollBar" Grid.Row="1" Orientation="Horizontal" Value="{TemplateBinding HorizontalOffset}" Maximum="{TemplateBinding ScrollableWidth}"
+                       ViewportSize="{TemplateBinding ViewportWidth}" Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+
+    <Style x:Key="InnerSV" TargetType="ScrollViewer">
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ScrollViewer">
+          <Grid Background="{TemplateBinding Background}">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}" CanContentScroll="{TemplateBinding CanContentScroll}"/>
+            <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Margin="2,0,-6,0" Value="{TemplateBinding VerticalOffset}" Maximum="{TemplateBinding ScrollableHeight}"
+                       ViewportSize="{TemplateBinding ViewportHeight}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+            <ScrollBar x:Name="PART_HorizontalScrollBar" Grid.Row="1" Orientation="Horizontal" Value="{TemplateBinding HorizontalOffset}" Maximum="{TemplateBinding ScrollableWidth}"
+                       ViewportSize="{TemplateBinding ViewportWidth}" Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+
+    <!-- ===== меню и подсказки ===== -->
+    <Style TargetType="ContextMenu">
+      <Setter Property="HasDropShadow" Value="True"/><Setter Property="Foreground" Value="#F2EFF8"/><Setter Property="FontSize" Value="13"/>
+      <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/><Setter Property="Placement" Value="Bottom"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ContextMenu">
+          <Border Margin="10,4,10,14" Background="#FA1E1C26" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="12" Padding="5">
+            <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="5" Direction="270" Opacity="0.5" Color="#000000"/></Border.Effect>
+            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="MenuItem">
+      <Setter Property="Foreground" Value="#F2EFF8"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="MenuItem">
+          <Border x:Name="b" CornerRadius="8" Padding="10,8,16,8" Background="Transparent" MinWidth="200">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <TextBlock x:Name="ic" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="#B5A8FF" VerticalAlignment="Center"/>
+              <TextBlock x:Name="chk" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#B5A8FF" VerticalAlignment="Center" Visibility="Collapsed"/>
+              <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="False"/>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="#1CFFFFFF"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="chk" Property="Visibility" Value="Visible"/><Setter TargetName="ic" Property="Visibility" Value="Collapsed"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Separator"><Border Height="1" Background="#1AFFFFFF" Margin="8,4"/></ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ToolTip">
+      <Setter Property="HasDropShadow" Value="True"/><Setter Property="Foreground" Value="#E6E2EE"/><Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ToolTip">
+          <Border Margin="6,2,6,10" Background="#FA1E1C26" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="8" Padding="10,6" MaxWidth="300">
+            <Border.Effect><DropShadowEffect BlurRadius="12" ShadowDepth="3" Direction="270" Opacity="0.45" Color="#000000"/></Border.Effect>
+            <ContentPresenter><ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></ContentPresenter.Resources></ContentPresenter>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <ContextMenu x:Key="EditMenu">
+      <MenuItem Header="Вырезать" Tag="&#xE8C6;" Command="ApplicationCommands.Cut" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+      <MenuItem Header="Копировать" Tag="&#xE8C8;" Command="ApplicationCommands.Copy" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+      <MenuItem Header="Вставить" Tag="&#xE77F;" Command="ApplicationCommands.Paste" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+      <MenuItem Header="Выделить всё" Tag="&#xE8B3;" Command="ApplicationCommands.SelectAll" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+    </ContextMenu>
+
+    <!-- ===== блоки и текст ===== -->
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="#0DFFFFFF"/><Setter Property="BorderBrush" Value="#14FFFFFF"/>
+      <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="16,14"/>
+    </Style>
+    <Style x:Key="Cap" TargetType="TextBlock"><Setter Property="Foreground" Value="#9F99B0"/><Setter Property="FontSize" Value="12"/></Style>
+    <Style x:Key="Head" TargetType="TextBlock"><Setter Property="Foreground" Value="#9F99B0"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style x:Key="H" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="14"/><Setter Property="Margin" Value="0,0,0,10"/></Style>
+    <Style x:Key="Lbl" TargetType="TextBlock"><Setter Property="Foreground" Value="#9F99B0"/><Setter Property="FontSize" Value="12"/><Setter Property="Margin" Value="0,0,0,6"/></Style>
+    <Style x:Key="Sep" TargetType="Border"><Setter Property="Height" Value="1"/><Setter Property="Background" Value="#12FFFFFF"/><Setter Property="Margin" Value="0,13"/></Style>
+
+    <!-- ===== кнопки ===== -->
+    <Style x:Key="Btn" TargetType="Button">
+      <Setter Property="Foreground" Value="#F2EFF8"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="13"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Border x:Name="b" Background="#14FFFFFF" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="10"/>
+            <Border x:Name="hov" Background="#12FFFFFF" CornerRadius="10" Opacity="0"/>
+            <ContentPresenter Margin="15,9" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.28"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Background" Value="#0FFFFFFF"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.45"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Pri" TargetType="Button">
+      <Setter Property="Foreground" Value="White"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Border x:Name="b" Background="{StaticResource Grad}" CornerRadius="10"/>
+            <Border x:Name="hov" Background="#1FFFFFFF" CornerRadius="10" Opacity="0"/>
+            <ContentPresenter Margin="17,9" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.28"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.78"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.45"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Ico" TargetType="Button">
+      <Setter Property="Foreground" Value="#B9B3C8"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="14"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid Width="32" Height="32">
+            <Border x:Name="b" CornerRadius="9" Background="Transparent"/>
+            <Border x:Name="hov" CornerRadius="9" Background="#1AFFFFFF" Opacity="0"/>
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.28"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#F2EFF8"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Background" Value="#0FFFFFFF"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.35"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Chrome" TargetType="Button" BasedOn="{StaticResource Ico}">
+      <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="10"/><Setter Property="Foreground" Value="#9F99B0"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid Width="38" Height="30">
+            <Border x:Name="hov" CornerRadius="8" Background="#1AFFFFFF" Opacity="0"/>
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.28"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#F2EFF8"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="ChromeClose" TargetType="Button" BasedOn="{StaticResource Chrome}">
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid Width="38" Height="30">
+            <Border x:Name="hov" CornerRadius="8" Background="#D9C42B3B" Opacity="0"/>
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.28"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="White"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Danger" TargetType="Button" BasedOn="{StaticResource Pri}">
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="b" Background="#C9404A" CornerRadius="8" Padding="11,5"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+          <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#DB4F59"/></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Pill" TargetType="Button">
+      <Setter Property="Foreground" Value="#E6E2EE"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="12.5"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Border x:Name="b" Background="#12FFFFFF" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="16"/>
+            <Border x:Name="hov" Background="#14FFFFFF" CornerRadius="16" Opacity="0"/>
+            <ContentPresenter Margin="13,8,14,8" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.28"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Background" Value="#0AFFFFFF"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.6"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Link" TargetType="Button">
+      <Setter Property="Foreground" Value="#B5A8FF"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="12.5"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Border x:Name="hov" Background="#14FFFFFF" CornerRadius="8" Opacity="0"/>
+            <ContentPresenter Margin="8,5" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.28"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+
+    <!-- ===== поля, переключатели, сегменты ===== -->
+    <Style x:Key="Field" TargetType="TextBox">
+      <Setter Property="Foreground" Value="#F2EFF8"/><Setter Property="CaretBrush" Value="#F2EFF8"/><Setter Property="FontSize" Value="13"/>
+      <Setter Property="SelectionBrush" Value="#7B6CF6"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="ContextMenu" Value="{StaticResource EditMenu}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Border x:Name="b" Background="#2E000000" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="10" Padding="9,7">
+            <Grid>
+              <TextBlock x:Name="ph" Text="{TemplateBinding Tag}" Foreground="#6E6880" Visibility="Collapsed" Margin="3,0" TextWrapping="Wrap" IsHitTestVisible="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+              <ScrollViewer x:Name="PART_ContentHost" Style="{StaticResource InnerSV}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Text" Value=""><Setter TargetName="ph" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#2EFFFFFF"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#9D8CFF"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Switch" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#F2EFF8"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Grid x:Name="g" Background="Transparent">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+              <ContentPresenter/>
+              <TextBlock x:Name="desc" Text="{TemplateBinding Tag}" Foreground="#9F99B0" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" LineHeight="17"/>
+            </StackPanel>
+            <Border x:Name="track" Grid.Column="1" Width="40" Height="22" CornerRadius="11" Background="#26000000" BorderBrush="#40FFFFFF" BorderThickness="1" VerticalAlignment="Center">
+              <Grid>
+                <Border x:Name="fill" CornerRadius="11" Background="{StaticResource Grad}" Opacity="0" Margin="-1"/>
+                <Ellipse x:Name="thumb" Width="14" Height="14" Fill="#C9C3D8" HorizontalAlignment="Left" Margin="3,0,0,0">
+                  <Ellipse.RenderTransform><TranslateTransform/></Ellipse.RenderTransform>
+                </Ellipse>
+              </Grid>
+            </Border>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                <DoubleAnimation Storyboard.TargetName="thumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="18" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="fill" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.18"/>
+              </Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                <DoubleAnimation Storyboard.TargetName="thumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="0" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="fill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/>
+              </Storyboard></BeginStoryboard></Trigger.ExitActions>
+              <Setter TargetName="thumb" Property="Fill" Value="White"/><Setter TargetName="track" Property="BorderBrush" Value="Transparent"/>
+            </Trigger>
+            <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="desc" Property="Visibility" Value="Collapsed"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="g" Property="Opacity" Value="0.5"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Seg" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="#9F99B0"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="12.5"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Grid Background="Transparent">
+            <Border x:Name="sel" CornerRadius="8" Background="#24FFFFFF" Opacity="0"/>
+            <ContentPresenter Margin="6,7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#F2EFF8"/></Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="sel" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="sel" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.28"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="#F2EFF8"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="SegBox" TargetType="Border">
+      <Setter Property="Background" Value="#26000000"/><Setter Property="BorderBrush" Value="#12FFFFFF"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="11"/><Setter Property="Padding" Value="3"/>
+    </Style>
+
+    <!-- ===== списки серверов ===== -->
+    <Style x:Key="Plain" TargetType="ListBox">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ListBox">
+          <ScrollViewer Focusable="False" VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}" HorizontalScrollBarVisibility="Disabled"><ItemsPresenter/></ScrollViewer>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="LineItem" TargetType="ListBoxItem">
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Foreground" Value="#F2EFF8"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem">
+          <Grid Margin="0,0,0,6">
+            <Border x:Name="b" CornerRadius="12" Background="#0DFFFFFF" BorderBrush="#12FFFFFF" BorderThickness="1"/>
+            <Border x:Name="hov" CornerRadius="12" Background="#0DFFFFFF" Opacity="0"/>
+            <ContentPresenter Margin="13,10,15,10"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.28"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="#268B7CF6"/><Setter TargetName="b" Property="BorderBrush" Value="#A796FF"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <DataTemplate x:Key="LineTpl">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Image Source="{Binding FlagImage}" Width="30" Height="20" Stretch="Fill" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{Binding Hint}" Foreground="#9F99B0" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+        </StackPanel>
+        <TextBlock Grid.Column="2" Text="{Binding Ping}" Foreground="{Binding PingBrush}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0"/>
+      </Grid>
+    </DataTemplate>
+  </Window.Resources>
+
+  <Border x:Name="Root" Background="Transparent">
+    <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+
+      <!-- заголовок: на главном — знак и состояние, на остальных — «назад» и название экрана -->
+      <Grid x:Name="TitleBar" Background="Transparent" Margin="14,0,8,0">
+        <StackPanel x:Name="BrandBox" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,0,0">
+          <ContentControl x:Name="LogoHost" Width="26" Height="26" Focusable="False"/>
+          <TextBlock Text="Niiiiii Connect" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,1" VerticalAlignment="Center"/>
+          <Border Margin="10,0,0,0" CornerRadius="10" Background="#12FFFFFF" Padding="8,3,10,4" VerticalAlignment="Center" Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="NavDot" Width="7" Height="7" Fill="#4DFFFFFF" VerticalAlignment="Center"/>
+              <TextBlock x:Name="NavState" Text="Отключено" FontSize="11.5" Foreground="#9F99B0" Margin="6,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+        <StackPanel x:Name="BackBox" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+          <Button x:Name="BackBtn" Style="{StaticResource Ico}" Content="&#xE72B;" ToolTip="Назад"/>
+          <TextBlock x:Name="PageTitle" FontSize="16" FontWeight="SemiBold" Margin="6,0,0,1" VerticalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button x:Name="SetBtn" Style="{StaticResource Chrome}" Content="&#xE713;" FontSize="13" ToolTip="Настройки"/>
+          <Button x:Name="MinBtn" Style="{StaticResource Chrome}" Content="&#xE921;" ToolTip="Свернуть"/>
+          <Button x:Name="MaxBtn" Style="{StaticResource Chrome}" Content="&#xE922;" FontSize="11" ToolTip="Развернуть"/>
+          <Button x:Name="CloseBtn" Style="{StaticResource ChromeClose}" Content="&#xE8BB;" ToolTip="Отключить и выйти"/>
+        </StackPanel>
+      </Grid>
+
+      <StackPanel Grid.Row="1" MaxWidth="640">
+      <Border x:Name="IncyBanner" Visibility="Collapsed" Margin="16,0,16,8" Padding="14,10" CornerRadius="12" Background="#2EEF5B5B" BorderBrush="#66EF5B5B" BorderThickness="1">
+        <TextBlock x:Name="IncyText" TextWrapping="Wrap" LineHeight="18" FontSize="12.5"/>
+      </Border>
+      <!-- программы, открытые до подключения: им нужен перезапуск, чтобы пойти через сервер -->
+      <Border x:Name="RestartBanner" Visibility="Collapsed" Margin="16,0,16,8" Padding="14,8,8,8" CornerRadius="12" Background="#228B7CF6" BorderBrush="#558B7CF6" BorderThickness="1">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="RestartText" TextWrapping="Wrap" LineHeight="18" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,10,0"/>
+          <Button x:Name="RestartBtn" Grid.Column="1" Style="{StaticResource Btn}" Content="Перезапустить" VerticalAlignment="Center"/>
+          <Button x:Name="RestartClose" Grid.Column="2" Style="{StaticResource Ico}" Content="&#xE711;" ToolTip="Не сейчас" VerticalAlignment="Center" Margin="4,0,0,0"/>
+        </Grid>
+      </Border>
+      </StackPanel>
+
+      <Grid x:Name="Pages" Grid.Row="2" Margin="16,2,16,16" MaxWidth="640">
+
+        <!-- ===== главный экран ===== -->
+        <Grid x:Name="PageMain">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <StackPanel>
+            <Grid x:Name="PowerBtn" Width="168" Height="168" Cursor="Hand" Background="Transparent" RenderTransformOrigin="0.5,0.5" Margin="0,0,0,-4">
+              <Grid.RenderTransform><ScaleTransform x:Name="PowerScale"/></Grid.RenderTransform>
+              <Ellipse x:Name="PowerGlow" Width="168" Height="168" Opacity="0">
+                <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#B07B5CF0" Offset="0.45"/><GradientStop Color="#40B8557A" Offset="0.7"/><GradientStop Color="#00B8557A" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+              </Ellipse>
+              <Ellipse x:Name="PowerBg" Width="122" Height="122" Fill="#10FFFFFF" StrokeThickness="1.5">
+                <Ellipse.Stroke><LinearGradientBrush StartPoint="0,0" EndPoint="1,1" Opacity="0.55"><GradientStop Color="#8B7CF6" Offset="0"/><GradientStop Color="#33FFFFFF" Offset="0.5"/><GradientStop Color="#C0608A" Offset="1"/></LinearGradientBrush></Ellipse.Stroke>
+              </Ellipse>
+              <Ellipse x:Name="PowerOn" Width="122" Height="122" Fill="{StaticResource Grad}" Opacity="0" IsHitTestVisible="False"/>
+              <Ellipse x:Name="PowerSpin" Width="138" Height="138" Stroke="#B5A8FF" StrokeThickness="2.5" StrokeDashArray="12 36" StrokeDashCap="Round" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.RenderTransform><RotateTransform x:Name="SpinRot"/></Ellipse.RenderTransform>
+              </Ellipse>
+              <Viewbox Width="46" Height="46" IsHitTestVisible="False">
+                <Path x:Name="PowerIcon" Width="100" Height="100" Data="M 50,10 L 50,46 M 29,24 A 32,32 0 1 0 71,24" Stroke="#B9B3C8" StrokeThickness="9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+              </Viewbox>
+            </Grid>
+            <TextBlock x:Name="StatusText" Text="Отключено" FontSize="22" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" HorizontalAlignment="Center"/>
+            <TextBlock x:Name="SubText" Text="Нажмите, чтобы подключиться" Foreground="#9F99B0" HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+            <Grid x:Name="Stats" Margin="0,12,0,0" Visibility="Collapsed">
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                <TextBlock Text="↓" Foreground="#B5A8FF" FontWeight="SemiBold"/><TextBlock x:Name="SpDown" Text="—" Margin="5,0,16,0" FontWeight="SemiBold"/>
+                <TextBlock Text="↑" Foreground="#9F99B0" FontWeight="SemiBold"/><TextBlock x:Name="SpUp" Text="—" Margin="5,0,16,0" FontWeight="SemiBold"/>
+                <TextBlock Text="за сеанс" Foreground="#9F99B0"/><TextBlock x:Name="SpTotal" Text="—" Margin="5,0,0,0" FontWeight="SemiBold"/>
+              </StackPanel>
+              <Grid x:Name="Chart" Grid.Row="1" Height="34" Margin="8,8,8,0" ClipToBounds="True">
+                <Path x:Name="ChartFill" StrokeThickness="0">
+                  <Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#55866EF0" Offset="0"/><GradientStop Color="#00866EF0" Offset="1"/></LinearGradientBrush></Path.Fill>
+                </Path>
+                <Path x:Name="ChartDown" StrokeThickness="1.8" StrokeLineJoin="Round" Stroke="{StaticResource Grad}"/>
+                <Path x:Name="ChartUp" StrokeThickness="1.2" StrokeLineJoin="Round" Stroke="#9F99B0" Opacity="0.6"/>
+              </Grid>
+            </Grid>
+          </StackPanel>
+
+          <Grid Grid.Row="1" Margin="2,16,0,8">
+            <TextBlock Text="Серверы" Style="{StaticResource Head}" VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+              <Button x:Name="AddMenuBtn" Style="{StaticResource Ico}" Content="&#xE710;" ToolTip="Добавить подписку или сервер"/>
+              <Button x:Name="QuickPing" Style="{StaticResource Ico}" Content="&#xE916;" ToolTip="Проверить пинг"/>
+              <Button x:Name="AllBtn" Style="{StaticResource Link}" Content="Все серверы ›" Margin="2,0,0,0"/>
+            </StackPanel>
+          </Grid>
+          <Grid x:Name="QuickArea" Grid.Row="2">
+          <ListBox x:Name="QuickList" Style="{StaticResource Plain}" ItemContainerStyle="{StaticResource LineItem}" ItemTemplate="{StaticResource LineTpl}"
+                   ScrollViewer.VerticalScrollBarVisibility="Auto" VerticalAlignment="Top" VirtualizingPanel.IsVirtualizing="True"
+                   VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.ScrollUnit="Pixel">
+            <ListBox.GroupStyle>
+              <GroupStyle>
+                <GroupStyle.ContainerStyle>
+                  <Style TargetType="GroupItem"><Setter Property="Template"><Setter.Value>
+                    <ControlTemplate TargetType="GroupItem"><StackPanel><ContentPresenter/><ItemsPresenter Margin="0,0,0,10"/></StackPanel></ControlTemplate>
+                  </Setter.Value></Setter></Style>
+                </GroupStyle.ContainerStyle>
+                <GroupStyle.HeaderTemplate>
+                  <DataTemplate><TextBlock Text="{Binding Name}" Foreground="#9F99B0" FontSize="12" FontWeight="SemiBold" Margin="2,0,0,8"/></DataTemplate>
+                </GroupStyle.HeaderTemplate>
+              </GroupStyle>
+            </ListBox.GroupStyle>
+          </ListBox>
+          <Border x:Name="QuickEmpty" Style="{StaticResource Card}" VerticalAlignment="Top" Visibility="Collapsed" Padding="18,18">
+            <StackPanel>
+              <TextBlock Text="Добавьте первый сервер" FontWeight="SemiBold" FontSize="14"/>
+              <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" Margin="0,4,0,12" LineHeight="17" Text="Вставьте ссылку подписки от продавца или ссылки серверов vless, vmess, trojan, ss, hysteria2."/>
+              <Button x:Name="FirstAddBtn" Style="{StaticResource Pri}" Content="Добавить" HorizontalAlignment="Left"/>
+            </StackPanel>
+          </Border>
+          </Grid>
+
+          <WrapPanel Grid.Row="3" HorizontalAlignment="Center" Margin="0,10,0,0">
+            <Button x:Name="ModePill" Style="{StaticResource Pill}" Margin="3,0" ToolTip="Что идёт через сервер">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE8AB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#B5A8FF" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ChipModeText" Text="По подписке" Margin="7,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+            <Button x:Name="TunPill" Style="{StaticResource Pill}" Margin="3,0" ToolTip="Как программа забирает трафик: прокси Windows или TUN (весь трафик компьютера)">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="TunIcon" Text="&#xE774;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#B5A8FF" VerticalAlignment="Center"/>
+                <TextBlock x:Name="TunText" Text="Прокси" Margin="7,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+            <Button x:Name="CheckBtn" Style="{StaticResource Pill}" Margin="3,0" ToolTip="Страна выхода в интернет и задержка до неё. Нажмите, чтобы проверить">
+              <StackPanel Orientation="Horizontal">
+                <Image x:Name="ExitFlag" Width="18" Height="12" Stretch="Fill" VerticalAlignment="Center" Margin="0,0,7,0" Visibility="Collapsed"/>
+                <TextBlock x:Name="ExitText" Text="Проверить IP" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+          </WrapPanel>
+        </Grid>
+
+        <!-- ===== все серверы ===== -->
+        <Grid x:Name="PageLines" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBox x:Name="SearchBox" Style="{StaticResource Field}" Tag="Поиск по стране, городу или подписке"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,-4,0">
+              <Button x:Name="PingBtn" Style="{StaticResource Ico}" Content="&#xE916;" ToolTip="Проверить пинг"/>
+              <Button x:Name="ReloadBtn" Style="{StaticResource Ico}" Content="&#xE72C;" ToolTip="Обновить подписки"/>
+              <Button x:Name="SubsBtn" Style="{StaticResource Ico}" Content="&#xE71B;" ToolTip="Подписки"/>
+            </StackPanel>
+          </Grid>
+          <TextBlock x:Name="LinesEmpty" Grid.Row="1" Visibility="Collapsed" TextWrapping="Wrap" Foreground="#9F99B0" LineHeight="20" Text="Ничего не найдено."/>
+          <ListBox x:Name="LinesList" Grid.Row="1" Style="{StaticResource Plain}" ItemContainerStyle="{StaticResource LineItem}" ItemTemplate="{StaticResource LineTpl}"
+                   ScrollViewer.VerticalScrollBarVisibility="Auto" VirtualizingPanel.IsVirtualizing="True"
+                   VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.ScrollUnit="Pixel">
+            <ListBox.GroupStyle>
+              <GroupStyle>
+                <GroupStyle.ContainerStyle>
+                  <Style TargetType="GroupItem"><Setter Property="Template"><Setter.Value>
+                    <ControlTemplate TargetType="GroupItem"><StackPanel><ContentPresenter/><ItemsPresenter Margin="0,0,0,10"/></StackPanel></ControlTemplate>
+                  </Setter.Value></Setter></Style>
+                </GroupStyle.ContainerStyle>
+                <GroupStyle.HeaderTemplate>
+                  <DataTemplate><TextBlock Text="{Binding Name}" Foreground="#9F99B0" FontSize="12" FontWeight="SemiBold" Margin="2,0,0,8"/></DataTemplate>
+                </GroupStyle.HeaderTemplate>
+              </GroupStyle>
+            </ListBox.GroupStyle>
+          </ListBox>
+        </Grid>
+
+        <!-- ===== подписки ===== -->
+        <ScrollViewer x:Name="PageSubs" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+              <Button x:Name="SubsAddBtn" Style="{StaticResource Pri}" Content="Добавить"/>
+              <Button x:Name="UpdAllBtn" Style="{StaticResource Btn}" Content="Обновить все" Margin="8,0,0,0"/>
+              <Button x:Name="ImportBtn" Style="{StaticResource Btn}" Content="Импорт из INCY" Margin="8,0,0,0" ToolTip="Добавить подписки, которые уже есть в INCY"/>
+            </StackPanel>
+            <TextBlock x:Name="SubsEmpty" Style="{StaticResource Cap}" TextWrapping="Wrap" Margin="2,0,0,12" Visibility="Collapsed" Text="Подписок пока нет."/>
+            <ItemsControl x:Name="SubsList">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Style="{StaticResource Card}" Margin="0,0,0,8" Padding="14,11,8,12">
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <StackPanel Margin="0,0,6,0">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Info}" Style="{StaticResource Cap}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                        <Grid Height="4" Margin="0,9,0,2" Visibility="{Binding BarVis}">
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding UsedW}"/><ColumnDefinition Width="{Binding FreeW}"/></Grid.ColumnDefinitions>
+                          <Border Grid.ColumnSpan="2" CornerRadius="2" Background="#1AFFFFFF"/>
+                          <Border CornerRadius="2" Background="{StaticResource Grad}"/>
+                        </Grid>
+                        <TextBlock Text="{Binding Info2}" Foreground="{Binding Info2Brush}" FontSize="12" TextWrapping="Wrap" LineHeight="17" Margin="0,4,0,0" Visibility="{Binding Info2Vis}"/>
+                      </StackPanel>
+                      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                        <Button Style="{StaticResource Ico}" Uid="web" Tag="{Binding Id}" Content="&#xE774;" ToolTip="Сайт продавца" Visibility="{Binding WebVis}"/>
+                        <Button Style="{StaticResource Ico}" Uid="upd" Tag="{Binding Id}" Content="&#xE72C;" ToolTip="Обновить" Visibility="{Binding UpdVis}"/>
+                        <Button Style="{StaticResource Ico}" Uid="del" Tag="{Binding Id}" Content="&#xE74D;" ToolTip="Удалить" Visibility="{Binding DelVis}"/>
+                        <Button Style="{StaticResource Danger}" Uid="yes" Tag="{Binding Id}" Content="Удалить" Visibility="{Binding YesVis}" Margin="2,0,0,0"/>
+                        <Button Style="{StaticResource Ico}" Uid="no" Tag="{Binding Id}" Content="&#xE711;" ToolTip="Отмена" Visibility="{Binding YesVis}"/>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Text="Обновление подписок" Style="{StaticResource Head}" Margin="4,12,0,8"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <CheckBox x:Name="OptSubStart" Style="{StaticResource Switch}" Content="Обновлять при запуске"/>
+                <Border Style="{StaticResource Sep}"/>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Text="Интервал, часов"/>
+                    <TextBlock Style="{StaticResource Cap}" Text="0 — как указано в подписке" Margin="0,3,0,0"/>
+                  </StackPanel>
+                  <TextBox x:Name="SetSubHours" Grid.Column="1" Style="{StaticResource Field}" Tag="0" Width="80"/>
+                </Grid>
+                <Border Style="{StaticResource Sep}"/>
+                <TextBlock Text="Как представляться продавцу подписки" Style="{StaticResource Lbl}"/>
+                <Border Style="{StaticResource SegBox}">
+                  <UniformGrid Rows="1">
+                    <RadioButton x:Name="HwIncy" Style="{StaticResource Seg}" GroupName="hw" Content="Общий с INCY"/>
+                    <RadioButton x:Name="HwOwn" Style="{StaticResource Seg}" GroupName="hw" Content="Свой"/>
+                    <RadioButton x:Name="HwOff" Style="{StaticResource Seg}" GroupName="hw" Content="Не отправлять"/>
+                  </UniformGrid>
+                </Border>
+                <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" Margin="2,7,0,0" LineHeight="17" Text="«Общий с INCY» — продавец увидит один компьютер, а не два. Если INCY не установлен, используется собственный идентификатор."/>
+                <TextBlock Text="User-Agent — как программа называется для сайта подписки" Style="{StaticResource Lbl}" Margin="0,12,0,6"/>
+                <TextBox x:Name="SetUa" Style="{StaticResource Field}" Tag="По умолчанию"/>
+                <Border Style="{StaticResource Sep}"/>
+                <CheckBox x:Name="OptInsecure" Style="{StaticResource Switch}" Content="Принимать недействительный сертификат" Tag="Только если у сайта продавца истёк сертификат. Подлинность сайта подписки при этом не проверяется."/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- ===== маршруты ===== -->
+        <Grid x:Name="PageLists" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Border Style="{StaticResource SegBox}" Margin="0,0,0,12">
+            <UniformGrid Rows="1">
+              <RadioButton x:Name="RtSitesTab" Style="{StaticResource Seg}" GroupName="rttab" Content="Сайты" IsChecked="True"/>
+              <RadioButton x:Name="RtAppsTab" Style="{StaticResource Seg}" GroupName="rttab" Content="Программы"/>
+            </UniformGrid>
+          </Border>
+          <Grid x:Name="RtSitesPane" Grid.Row="1">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+              <StackPanel>
+                <TextBlock Text="Что идёт через сервер" Style="{StaticResource H}"/>
+                <Border Style="{StaticResource SegBox}">
+                  <UniformGrid Rows="1">
+                    <RadioButton x:Name="ModeSub" Style="{StaticResource Seg}" GroupName="mode" Content="По подписке"/>
+                    <RadioButton x:Name="ModeSplit" Style="{StaticResource Seg}" GroupName="mode" Content="Заблокированное"/>
+                    <RadioButton x:Name="ModeGlobal" Style="{StaticResource Seg}" GroupName="mode" Content="Весь трафик"/>
+                  </UniformGrid>
+                </Border>
+                <TextBlock x:Name="ModeHint" Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="17" Margin="2,8,0,0"/>
+              </StackPanel>
+            </Border>
+            <Border Grid.Row="1" Style="{StaticResource Card}">
+              <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <StackPanel Margin="0,0,0,10">
+                  <TextBlock Text="Свои правила" FontWeight="SemiBold" FontSize="14"/>
+                  <TextBlock Style="{StaticResource Cap}" Margin="0,3,0,0" Text="Важнее правил подписки. Один адрес в строке."/>
+                </StackPanel>
+                <Border Grid.Row="1" Style="{StaticResource SegBox}" Margin="0,0,0,10">
+                  <UniformGrid Rows="1">
+                    <RadioButton x:Name="ListProxy" Style="{StaticResource Seg}" GroupName="list" Content="Через сервер" IsChecked="True"/>
+                    <RadioButton x:Name="ListDirect" Style="{StaticResource Seg}" GroupName="list" Content="Напрямую"/>
+                    <RadioButton x:Name="ListBlock" Style="{StaticResource Seg}" GroupName="list" Content="Блокировать"/>
+                  </UniformGrid>
+                </Border>
+                <TextBox x:Name="ListText" Grid.Row="2" Style="{StaticResource Field}" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12.5"
+                         Tag="example.com&#x0a;geosite:youtube&#x0a;geoip:telegram&#x0a;91.108.4.0/22"/>
+                <Grid Grid.Row="3" Margin="0,10,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock x:Name="ListHint" Style="{StaticResource Cap}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="2,0,10,0"/>
+                  <Button x:Name="ListSave" Grid.Column="1" Style="{StaticResource Pri}" Content="Сохранить"/>
+                </Grid>
+              </Grid>
+            </Border>
+          </Grid>
+          <Grid x:Name="RtAppsPane" Grid.Row="1" Visibility="Collapsed">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+              <StackPanel>
+              <CheckBox x:Name="OptGames" Style="{StaticResource Switch}" Content="Игры напрямую"
+                        Tag="Игры из Steam, Epic Games, EA, Ubisoft, GOG и Riot идут мимо сервера, даже если берут прокси Windows: так меньше пинг. Режим, заданный игре ниже, главнее."/>
+              <Border Style="{StaticResource Sep}"/>
+              <CheckBox x:Name="OptEnvProxy" Style="{StaticResource Switch}" Content="Прокси для всех программ"
+                        Tag="Программы, которые не берут настройки прокси Windows (Claude Code, git, Python, Node), тоже пойдут через подключение — по тем же правилам. Действует на программы, запущенные после подключения."/>
+              </StackPanel>
+            </Border>
+            <Border Grid.Row="1" Style="{StaticResource Card}">
+              <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <Grid Margin="0,0,0,10">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,10,0">
+                    <TextBlock Text="Свои программы" FontWeight="SemiBold" FontSize="14"/>
+                    <TextBlock Style="{StaticResource Cap}" Margin="0,3,0,0" TextWrapping="Wrap" LineHeight="17" Text="Правило программы важнее правил сайтов."/>
+                  </StackPanel>
+                  <Button x:Name="AppAddBtn" Grid.Column="1" Style="{StaticResource Btn}" VerticalAlignment="Top">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,1,8,0"/><TextBlock Text="Добавить"/></StackPanel>
+                  </Button>
+                </Grid>
+                <TextBlock x:Name="AppsEmpty" Grid.Row="1" TextWrapping="Wrap" Foreground="#9F99B0" FontSize="12.5" LineHeight="19" VerticalAlignment="Top"
+                           Text="Добавьте программу и выберите, как ей подключаться: через сервер, напрямую или блокировать. Кнопка ▶ запускает программу через подключение — так работают и те, что не видят прокси Windows."/>
+                <ListBox x:Name="AppsList" Grid.Row="1" Style="{StaticResource Plain}" ItemContainerStyle="{StaticResource LineItem}" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         VirtualizingPanel.ScrollUnit="Pixel" Margin="-2,0,-2,0">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Image Source="{Binding Icon}" Width="26" Height="26" VerticalAlignment="Center" Margin="0,0,13,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" TextTrimming="CharacterEllipsis"/>
+                          <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                            <Ellipse Width="7" Height="7" Fill="{Binding ModeBrush}" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                            <TextBlock Text="{Binding Hint}" Foreground="#9F99B0" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                          </StackPanel>
+                        </StackPanel>
+                        <Button Grid.Column="2" Style="{StaticResource Ico}" Content="&#xE768;" Tag="run" ToolTip="Запустить через подключение" Margin="6,0,0,0"/>
+                        <Button Grid.Column="3" Style="{StaticResource Ico}" Content="&#xE712;" Tag="more" ToolTip="Действия"/>
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </Grid>
+            </Border>
+          </Grid>
+        </Grid>
+
+        <!-- ===== настройки ===== -->
+        <Grid x:Name="PageSet" Visibility="Collapsed">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Border Style="{StaticResource SegBox}" Margin="0,0,0,12">
+            <UniformGrid Rows="1">
+              <RadioButton x:Name="SetGenTab" Style="{StaticResource Seg}" GroupName="settab" Content="Основные" IsChecked="True"/>
+              <RadioButton x:Name="SetNetTab" Style="{StaticResource Seg}" GroupName="settab" Content="Подключение"/>
+              <RadioButton x:Name="SetLogTab" Style="{StaticResource Seg}" GroupName="settab" Content="Журнал"/>
+            </UniformGrid>
+          </Border>
+
+          <ScrollViewer x:Name="SetGenPane" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <CheckBox x:Name="OptAuto" Style="{StaticResource Switch}" Content="Подключаться при запуске"/>
+                  <Border Style="{StaticResource Sep}"/>
+                  <CheckBox x:Name="OptStart" Style="{StaticResource Switch}" Content="Запускать вместе с Windows" Tag="Программа откроется свёрнутой в значок у часов."/>
+                  <Border Style="{StaticResource Sep}"/>
+                  <CheckBox x:Name="OptTray" Style="{StaticResource Switch}" Content="Сворачивать в значок у часов" Tag="Кнопка «Свернуть» прячет окно. Крестик отключает и закрывает программу."/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                <StackPanel>
+                  <TextBlock Text="Как это работает" Style="{StaticResource H}" Margin="0,0,0,6"/>
+                  <TextBlock TextWrapping="Wrap" Foreground="#9F99B0" FontSize="12.5" LineHeight="19"
+                             Text="Программа включает системный прокси Windows: браузеры и большинство приложений идут через сервер, а игры подключаются напрямую. Программы, которые этот прокси не видят, можно пустить через подключение: «Маршруты» → «Программы». Драйверы, службы и виртуальные адаптеры не устанавливаются. При выходе прежние настройки Windows возвращаются."/>
+                  <TextBlock x:Name="VerText" Style="{StaticResource Cap}" Margin="0,10,0,0"/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+
+          <ScrollViewer x:Name="SetNetPane" Grid.Row="1" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+            <StackPanel>
+              <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+                <CheckBox x:Name="OptTun" Style="{StaticResource Switch}" Content="Режим TUN"
+                          Tag="Через подключение идёт весь трафик компьютера, а правила для программ действуют на любые программы и игры. Нужны права администратора: Windows спросит при включении. Античиты могут не любить виртуальный адаптер — игры лучше поставить «Напрямую» в «Программах»."/>
+              </Border>
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <TextBlock Text="Локальный прокси" Style="{StaticResource H}"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <StackPanel><TextBlock Text="Порт SOCKS5" Style="{StaticResource Lbl}"/><TextBox x:Name="SetSocks" Style="{StaticResource Field}" Tag="10870"/></StackPanel>
+                    <StackPanel Grid.Column="2"><TextBlock Text="Порт HTTP" Style="{StaticResource Lbl}"/><TextBox x:Name="SetHttp" Style="{StaticResource Field}" Tag="10871"/></StackPanel>
+                  </Grid>
+                  <Border Style="{StaticResource Sep}"/>
+                  <CheckBox x:Name="OptLan" Style="{StaticResource Switch}" Content="Доступ из домашней сети" Tag="Телефон или приставка смогут подключаться через этот компьютер. Windows может запросить разрешение."/>
+                  <Border Style="{StaticResource Sep}"/>
+                  <CheckBox x:Name="OptSniff" Style="{StaticResource Switch}" Content="Определять сайты в трафике" Tag="Правила по доменам работают и для программ, которые обращаются по IP."/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                <StackPanel>
+                  <TextBlock Text="DNS" Style="{StaticResource H}"/>
+                  <TextBlock Text="Как применять правила к адресам" Style="{StaticResource Lbl}"/>
+                  <Border Style="{StaticResource SegBox}">
+                    <UniformGrid Rows="2" Columns="2">
+                      <RadioButton x:Name="DsSub" Style="{StaticResource Seg}" GroupName="ds" Content="Авто" ToolTip="Как в подписке"/>
+                      <RadioButton x:Name="DsAsIs" Style="{StaticResource Seg}" GroupName="ds" Content="Только домены" ToolTip="AsIs"/>
+                      <RadioButton x:Name="DsIp" Style="{StaticResource Seg}" GroupName="ds" Content="Домены, затем IP" ToolTip="IPIfNonMatch"/>
+                      <RadioButton x:Name="DsDemand" Style="{StaticResource Seg}" GroupName="ds" Content="Сразу по IP" ToolTip="IPOnDemand"/>
+                    </UniformGrid>
+                  </Border>
+                  <TextBlock Text="Зарубежный DNS" Style="{StaticResource Lbl}" Margin="0,12,0,6"/>
+                  <TextBox x:Name="SetDnsRemote" Style="{StaticResource Field}" Tag="Как в подписке, например https://1.1.1.1/dns-query"/>
+                  <TextBlock Text="Российский DNS" Style="{StaticResource Lbl}" Margin="0,10,0,6"/>
+                  <TextBox x:Name="SetDnsLocal" Style="{StaticResource Field}" Tag="Как в подписке, например 77.88.8.8"/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                <StackPanel>
+                  <TextBlock Text="Обход блокировок" Style="{StaticResource H}"/>
+                  <CheckBox x:Name="OptFrag" Style="{StaticResource Switch}" Content="Фрагментация TLS" Tag="Помогает, если провайдер обрывает соединение с сервером. Подключение чуть дольше."/>
+                  <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <StackPanel><TextBlock Text="Размер частей, байт" Style="{StaticResource Lbl}"/><TextBox x:Name="SetFragLen" Style="{StaticResource Field}" Tag="100-200"/></StackPanel>
+                    <StackPanel Grid.Column="2"><TextBlock Text="Пауза, мс" Style="{StaticResource Lbl}"/><TextBox x:Name="SetFragInt" Style="{StaticResource Field}" Tag="10-20"/></StackPanel>
+                  </Grid>
+                  <Border Style="{StaticResource Sep}"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <CheckBox x:Name="OptMux" Style="{StaticResource Switch}" Content="Мультиплексирование" Tag="Несколько соединений в одном. Для Vision и XHTTP не применяется."/>
+                  </Grid>
+                  <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="Потоков в соединении" VerticalAlignment="Center"/>
+                    <TextBox x:Name="SetMuxN" Grid.Column="1" Style="{StaticResource Field}" Tag="8" Width="80"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                <StackPanel>
+                  <TextBlock Text="Исключения системного прокси" Style="{StaticResource H}"/>
+                  <TextBox x:Name="SetBypass" Style="{StaticResource Field}" TextWrapping="Wrap" Tag="&lt;local&gt;;localhost;127.*;10.*;172.16.*;192.168.*"/>
+                  <TextBlock Style="{StaticResource Cap}" Margin="2,7,0,0" Text="Адреса через точку с запятой. Они открываются без сервера."/>
+                </StackPanel>
+              </Border>
+              <Button x:Name="ResetBtn" Style="{StaticResource Btn}" Content="Сбросить параметры подключения" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+            </StackPanel>
+          </ScrollViewer>
+
+          <Grid x:Name="LogPane" Grid.Row="1" Visibility="Collapsed">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Grid Margin="0,0,0,10">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Border Style="{StaticResource SegBox}">
+                <UniformGrid Rows="1">
+                  <RadioButton x:Name="LogErr" Style="{StaticResource Seg}" GroupName="log" Content="Ошибки"/>
+                  <RadioButton x:Name="LogWarn" Style="{StaticResource Seg}" GroupName="log" Content="Важное"/>
+                  <RadioButton x:Name="LogInfo" Style="{StaticResource Seg}" GroupName="log" Content="Всё"/>
+                  <RadioButton x:Name="LogDebug" Style="{StaticResource Seg}" GroupName="log" Content="Отладка"/>
+                </UniformGrid>
+              </Border>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,-4,0" VerticalAlignment="Center">
+                <Button x:Name="CopyLogBtn" Style="{StaticResource Ico}" Content="&#xE8C8;" ToolTip="Скопировать журнал"/>
+                <Button x:Name="FolderBtn" Style="{StaticResource Ico}" Content="&#xE838;" ToolTip="Открыть папку программы"/>
+              </StackPanel>
+            </Grid>
+            <TextBox x:Name="LogBox" Grid.Row="1" Style="{StaticResource Field}" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" Foreground="#B9B3C8"
+                     TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"/>
+          </Grid>
+        </Grid>
+      </Grid>
+
+      <Border x:Name="Snack" Grid.Row="1" Grid.RowSpan="2" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="24,2,24,0" Padding="14,9" CornerRadius="12"
+              Background="#F2272431" BorderBrush="#26FFFFFF" BorderThickness="1" Opacity="0" IsHitTestVisible="False">
+        <TextBlock x:Name="SnackText" TextWrapping="Wrap" FontSize="12.5" MaxWidth="340" TextAlignment="Center"/>
+      </Border>
+
+      <!-- ===== окно добавления (выезжает снизу) ===== -->
+      <Grid x:Name="Sheet" Grid.RowSpan="3" Visibility="Collapsed">
+        <Border x:Name="SheetDim" Background="#99000000"/>
+        <Border x:Name="SheetPanel" VerticalAlignment="Bottom" MaxWidth="560" Margin="16" CornerRadius="16" Background="#FF1D1B25" BorderBrush="#24FFFFFF" BorderThickness="1" Padding="18,14,18,18">
+          <Border.RenderTransform><TranslateTransform x:Name="SheetMove"/></Border.RenderTransform>
+          <StackPanel>
+            <Grid Margin="0,0,-8,10">
+              <TextBlock x:Name="SheetTitle" Text="Добавить" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              <Button x:Name="SheetClose" Style="{StaticResource Ico}" Content="&#xE711;" HorizontalAlignment="Right" ToolTip="Закрыть"/>
+            </Grid>
+            <TextBox x:Name="AddBox" Style="{StaticResource Field}" Height="96" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                     Tag="https:// — ссылка подписки&#x0a;vless://, vmess://, trojan://, ss://, hysteria2:// — серверы, можно несколько"/>
+            <TextBlock x:Name="AddHint" Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="17" Margin="2,8,0,0" Text="Ссылку подписки даёт продавец. Ctrl+Enter — добавить."/>
+            <Grid Margin="0,14,0,0">
+              <Button x:Name="PasteBtn" Style="{StaticResource Btn}" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE77F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="#B5A8FF"/><TextBlock Text="Вставить из буфера" Margin="8,0,0,0"/></StackPanel>
+              </Button>
+              <Button x:Name="AddBtn" Style="{StaticResource Pri}" Content="Добавить" HorizontalAlignment="Right"/>
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

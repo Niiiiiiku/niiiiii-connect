@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Niiiiii Connect</title>
+<style>
+:root{--bg:#16141c;--card:#211e29;--line:#2c2836;--fg:#f1eef8;--mut:#9f99b0;--acc:#b5a8ff;--good:#3ddc97;--bad:#ff8a8a;--grad:linear-gradient(135deg,#7b5cf0,#c0608a)}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;display:flex;justify-content:center}
+.app{width:100%;max-width:640px;display:flex;flex-direction:column;height:100%;padding:14px 16px 16px}
+header{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.logo{width:36px;height:36px;border-radius:9px;background:#0f0d14;display:grid;place-items:center}
+.logo i{display:inline-block;width:3px;height:14px;margin:0 1px;border-radius:2px;background:var(--grad)}
+h1{font-size:17px;font-weight:600;margin:0;flex:1}
+.ico{background:none;border:0;color:var(--mut);font-size:18px;cursor:pointer;padding:6px 8px;border-radius:8px}.ico:hover{background:#ffffff10;color:var(--fg)}
+.power{width:150px;height:150px;border-radius:50%;margin:14px auto 6px;display:grid;place-items:center;cursor:pointer;position:relative;border:1.5px solid #ffffff2a;background:#ffffff08;transition:.25s}
+.power svg{width:44px;height:44px;stroke:#c9c3d8;stroke-width:2.2;fill:none;stroke-linecap:round}
+.power.on{background:var(--grad);border-color:transparent;box-shadow:0 0 60px #7b5cf060}.power.on svg{stroke:#fff}
+.power.busy{animation:p 1s infinite alternate}@keyframes p{to{opacity:.55}}
+.status{text-align:center;font-size:24px;font-weight:600}.sub{text-align:center;color:var(--mut);margin:2px 0 14px;min-height:20px}
+.row{display:flex;align-items:center;justify-content:space-between;color:var(--mut);margin:6px 2px 8px}
+.row a{color:var(--acc);cursor:pointer;text-decoration:none}
+.list{flex:1;overflow:auto;padding-right:2px}
+.grp{color:var(--mut);font-size:13px;margin:12px 2px 6px}
+.srv{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid transparent;border-radius:14px;padding:12px 16px;margin-bottom:8px;cursor:pointer}
+.srv:hover{border-color:#ffffff1c}.srv.sel{border-color:var(--acc);background:#2a2537}
+.srv b{font-weight:600;display:block}.srv small{color:var(--mut)}.srv .ms{margin-left:auto;font-weight:600;color:var(--good)}.srv .ms.bad{color:var(--mut)}
+.chips{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+.chip{background:#ffffff0c;border:1px solid #ffffff1a;color:var(--fg);border-radius:20px;padding:8px 14px;cursor:pointer;font:inherit}.chip:hover{background:#ffffff16}
+.empty{background:var(--card);border-radius:14px;padding:18px}
+.btn{background:var(--grad);color:#fff;border:0;border-radius:12px;padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}
+.btn2{background:#ffffff12;color:var(--fg);border:1px solid #ffffff1a;border-radius:12px;padding:9px 16px;font:inherit;cursor:pointer}
+.sheet{position:fixed;inset:0;background:#0008;display:none;align-items:flex-end;justify-content:center}.sheet.open{display:flex}
+.pane{background:#1d1a25;width:100%;max-width:640px;border-radius:18px 18px 0 0;padding:18px;max-height:85%;overflow:auto}
+.pane h2{font-size:16px;margin:0 0 10px}
+textarea{width:100%;min-height:90px;background:#ffffff0a;border:1px solid #ffffff22;border-radius:12px;color:var(--fg);padding:10px;font:inherit;resize:vertical}
+.opt{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.opt small{color:var(--mut);display:block}
+.seg{display:flex;flex-shrink:0;background:#ffffff0a;border-radius:10px;padding:3px}.seg button{white-space:nowrap;border:0;background:none;color:var(--mut);padding:6px 10px;border-radius:8px;cursor:pointer;font:inherit}.seg button.on{background:#ffffff1a;color:var(--fg)}
+.toast{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#272431f2;border:1px solid #ffffff26;border-radius:12px;padding:9px 14px;opacity:0;transition:.2s;max-width:90%;text-align:center;pointer-events:none}.toast.show{opacity:1}.toast.bad{color:#ffb4b4}
+.subitem{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.subitem small{color:var(--mut);display:block}
+</style></head><body>
+<div class="app">
+ <header><div class="logo"><span><i></i><i></i><i></i><i></i><i></i><i></i></span></div><h1>Niiiiii Connect</h1>
+  <button class="ico" title="Подписки и настройки" onclick="openSet()">⚙</button></header>
+ <div id="pw" class="power" onclick="toggle()"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></div>
+ <div id="status" class="status">Отключено</div><div id="sub" class="sub"></div>
+ <div class="row"><span>Серверы</span><span><a onclick="openAdd()">＋ Добавить</a> &nbsp; <a onclick="api('ping').then(draw)">Пинг</a></span></div>
+ <div id="list" class="list"></div>
+ <div class="chips"><button class="chip" id="cMode" onclick="mode()"></button><button class="chip" id="cTun" onclick="tun()"></button><button class="chip" id="cChk" onclick="check()">Проверить IP</button></div>
+</div>
+<div class="sheet" id="add" onclick="if(event.target==this)close_()"><div class="pane"><h2>Добавить</h2>
+ <p style="color:var(--mut);margin:0 0 10px">Вставьте ссылку подписки от продавца или ссылки серверов vless, vmess, trojan, ss, hysteria2.</p>
+ <textarea id="addText" placeholder="https://… или vless://…"></textarea>
+ <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" onclick="add()">Добавить</button><button class="btn2" onclick="close_()">Отмена</button></div></div></div>
+<div class="sheet" id="set" onclick="if(event.target==this)close_()"><div class="pane"><h2>Подписки</h2><div id="subs"></div>
+ <div style="margin:10px 0 16px;display:flex;gap:8px"><button class="btn2" onclick="upd()">Обновить все</button><button class="btn2" onclick="openAdd()">Добавить</button></div>
+ <h2>Настройки</h2>
+ <div class="opt"><div>Что идёт через сервер<small>«По подписке» — как задал продавец; «Весь трафик» — всё, кроме локальной сети</small></div><div class="seg" id="segMode"><button data-v="sub">По подписке</button><button data-v="global">Весь трафик</button></div></div>
+ <div class="opt" id="optTun"><div>Способ<small>Прокси — браузеры и программы с настройками прокси системы. TUN — весь трафик компьютера, нужен пароль администратора</small></div><div class="seg" id="segTun"><button data-v="0">Прокси</button><button data-v="1">TUN</button></div></div>
+ <div class="opt"><div>Отправлять ключ устройства<small>Нужен продавцам, которые ограничивают число устройств (X-Hwid)</small></div><div class="seg" id="segHw"><button data-v="1">Да</button><button data-v="0">Нет</button></div></div>
+ <div class="opt" id="optPorts"><div>Порты<small id="ports"></small></div></div>
+ <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px"><small style="color:var(--mut)" id="ver"></small><button class="btn2" onclick="quit()">Выйти из программы</button></div></div></div>
+<div class="toast" id="toast"></div>
+<script>
+const K="%TOKEN%";let S=null,busy=false,tick=null;
+const CB={};let cbn=0;window.NC_done=(id,j)=>{const f=CB[id];delete CB[id];if(f)f(j)};
+function call(p,b){if(window.NC)return new Promise(r=>{const id="c"+(++cbn);CB[id]=r;NC.call(id,p,JSON.stringify(b||{}))});
+ return fetch("/api/"+p,{method:"POST",headers:{"X-Key":K,"Content-Type":"application/json"},body:JSON.stringify(b||{})}).then(r=>r.json())}
+async function api(p,b){const j=await call(p,b);if(j.err)toast(j.err,true);if(j.subs)S=j;return j}
+function toast(t,bad){const e=document.getElementById("toast");e.textContent=t;e.className="toast show"+(bad?" bad":"");clearTimeout(e._t);e._t=setTimeout(()=>e.className="toast",bad?6000:3000)}
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function flag(n){const m=String(n).match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);return m?m[0]:"🌐"}
+function draw(){if(!S)return;const pw=document.getElementById("pw");pw.className="power"+(S.on?" on":"")+(busy?" busy":"");
+ document.getElementById("status").textContent=busy?"Подключение…":S.on?"Подключено":"Отключено";
+ const sel=S.srvs.find(x=>x.key==S.line)||S.srvs[0];
+ document.getElementById("sub").textContent=!S.core?"Ядро Xray не найдено — запустите установку заново":S.on?dur()+" · "+(sel?sel.name:""):S.srvs.length?"Нажмите, чтобы подключиться":"Добавьте сервер, чтобы подключиться";
+ const L=document.getElementById("list");
+ if(!S.srvs.length){L.innerHTML='<div class="empty"><b>Добавьте первый сервер</b><p style="color:var(--mut)">Вставьте ссылку подписки от продавца или ссылки серверов.</p><button class="btn" onclick="openAdd()">Добавить</button></div>'}
+ else{let h="",g=null;for(const x of S.srvs){if(x.sub!==g){g=x.sub;const sb=S.subs.find(s=>s.id==g);h+='<div class="grp">'+esc(sb?sb.name:"")+"</div>"}
+  const ms=x.ping==null?'<span class="ms bad">—</span>':'<span class="ms">'+x.ping+" мс</span>";
+  h+='<div class="srv'+(sel&&x.key==sel.key?" sel":"")+'" data-k="'+esc(x.key)+'"><span style="font-size:22px;width:30px;text-align:center;flex-shrink:0">'+flag(x.name)+'</span><div><b>'+esc(x.name.replace(/[\u{1F1E6}-\u{1F1FF}]{2}\s*/u,""))+"</b><small>"+esc(x.kind)+"</small></div>"+ms+"</div>"}
+  L.innerHTML=h;L.querySelectorAll(".srv").forEach(e=>e.onclick=()=>pick(e.dataset.k))}
+ const A=S.os=="Android";document.getElementById("cTun").style.display=A?"none":"";document.getElementById("optTun").style.display=A?"none":"";document.getElementById("optPorts").style.display=A?"none":"";
+ document.getElementById("cMode").textContent="⇄ "+(S.set.mode=="global"?"Весь трафик":"По подписке");
+ document.getElementById("cTun").textContent=(S.set.tun?"▣ TUN":"◎ Прокси");
+ for(const [id,v] of [["segMode",S.set.mode],["segTun",S.set.tun?"1":"0"],["segHw",S.set.hwid?"1":"0"]])document.querySelectorAll("#"+id+" button").forEach(b=>b.classList.toggle("on",b.dataset.v==v));
+ document.getElementById("ports").textContent="SOCKS5 127.0.0.1:"+S.set.socks+" · HTTP 127.0.0.1:"+S.set.http;
+ document.getElementById("ver").textContent="Niiiiii Connect "+S.ver+" для "+S.os;
+ document.getElementById("subs").innerHTML=S.subs.map(s=>'<div class="subitem"><div>'+esc(s.name)+"<small>"+(s.error?"⚠ "+esc(s.error):(s.count||0)+" серв."+(s.expire?" · до "+new Date(s.expire*1000).toLocaleDateString("ru"):""))+'</small></div><button class="ico" title="Удалить" onclick="rm(\''+esc(s.id)+'\')">✕</button></div>').join("")||'<small style="color:var(--mut)">Пока нет</small>';
+ clearInterval(tick);if(S.on)tick=setInterval(()=>{document.getElementById("sub").textContent=dur()+" · "+(sel?sel.name:"")},1000)}
+function dur(){const s=Math.max(0,Math.floor(Date.now()/1000-S.since));return [s/3600|0,(s/60|0)%60,s%60].map(v=>String(v).padStart(2,"0")).join(":")}
+async function toggle(){if(busy)return;busy=true;draw();await api(S.on?"disconnect":"connect");busy=false;draw()}
+async function pick(k){busy=S.on;draw();await api("select",{key:k});busy=false;draw()}
+async function mode(){busy=S.on;draw();await api("set",{mode:S.set.mode=="global"?"sub":"global"});busy=false;draw()}
+async function tun(){busy=S.on;draw();await api("set",{tun:!S.set.tun});busy=false;draw();toast(S.set.tun?"TUN: весь трафик компьютера":"Прокси: браузеры и программы с прокси системы")}
+async function check(){const c=document.getElementById("cChk");c.textContent="Проверяю…";const j=await api("check");c.textContent=j.check?flag(j.check.loc)+" "+j.check.loc+" · "+j.check.ms+" мс":"Проверить IP"}
+function openAdd(){close_();document.getElementById("add").classList.add("open");document.getElementById("addText").focus()}
+function openSet(){draw();document.getElementById("set").classList.add("open")}
+function close_(){document.querySelectorAll(".sheet").forEach(s=>s.classList.remove("open"))}
+async function add(){const t=document.getElementById("addText").value.trim();if(!t)return;toast("Добавляю…");const j=await api("add",{text:t});if(!j.err){close_();document.getElementById("addText").value="";toast("Добавлено")}draw()}
+async function upd(){toast("Обновляю подписки…");const j=await api("update");if(!j.err)toast("Обновлено");draw()}
+async function rm(id){if(confirm("Удалить подписку?")){await api("remove",{id});draw()}}
+async function quit(){if(confirm("Отключиться и выйти?")){await api("quit");document.body.innerHTML='<p style="margin:40px;color:#9f99b0">Niiiiii Connect закрыта. Окно можно закрыть.</p>'}}
+for(const [id,f] of [["segMode",v=>api("set",{mode:v})],["segTun",v=>api("set",{tun:v=="1"})],["segHw",v=>api("set",{hwid:v=="1"})]])document.querySelectorAll("#"+id+" button").forEach(b=>b.onclick=async()=>{busy=S.on;draw();await f(b.dataset.v);busy=false;draw()});
+api("state").then(draw);setInterval(()=>api("state").then(draw),15000);
+</script></body></html>

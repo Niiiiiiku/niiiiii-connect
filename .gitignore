@@ -1,0 +1,8 @@
+out/
+stage/
+*.jks
+*.pass
+payload.zip
+Ver.cs
+__pycache__/
+android/assets/
