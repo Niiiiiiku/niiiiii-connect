@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.8.0")]
+[assembly: AssemblyVersion("1.1.9.0")]
 
 namespace NiiiiiiGame
 {
@@ -1004,7 +1004,7 @@ namespace NiiiiiiGame
             else if (m == "split")
                 t = pr != null ? "Через сервер — заблокированные сайты и сервисы из списка подписки (" + Store.Strs(pr.Get("ProxySites")).Count + " групп сайтов, " + Store.Strs(pr.Get("ProxyIp")).Count + " групп адресов). Остальное напрямую."
                                : "В подписке нет списка блокировок, поэтому действуют её правила.";
-            else t = sv != null && sv.Json != null ? "Действуют правила продавца подписки: обычно российские сайты и игры идут напрямую, остальное — через сервер." : "Для отдельных серверов — по списку блокировок подписки, если он есть.";
+            else t = sv != null && sv.Json != null ? "Действуют правила подписки: обычно российские сайты и игры идут напрямую, остальное — через сервер." : "Для отдельных серверов — по списку блокировок подписки, если он есть.";
             ModeHint.Text = t;
             ChipModeText.Text = m == "global" ? "Весь трафик" : m == "split" ? "Только заблокированное" : "По подписке";
         }

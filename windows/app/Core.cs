@@ -154,7 +154,7 @@ namespace NiiiiiiGame
             catch (WebException e)
             {
                 var r = e.Response as HttpWebResponse;
-                s.Error = r != null ? "сервер подписки ответил " + (int)r.StatusCode : e.Status == WebExceptionStatus.TrustFailure ? "у сайта продавца недействительный сертификат. Можно разрешить ниже: «Принимать недействительный сертификат»" : e.Message;
+                s.Error = r != null ? "сервер подписки ответил " + (int)r.StatusCode : e.Status == WebExceptionStatus.TrustFailure ? "у сайта подписки недействительный сертификат. Можно разрешить ниже: «Принимать недействительный сертификат»" : e.Message;
                 return s.Error;
             }
             catch (Exception e) { s.Error = e.Message; return s.Error; }

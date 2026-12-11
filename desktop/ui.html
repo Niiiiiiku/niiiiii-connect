@@ -111,7 +111,7 @@ pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consola
   <div class="scroll" id="stMain">
    <div class="card">
     <div class="row"><div>Подключаться при запуске<small>Сразу включить последний выбранный сервер</small></div><button class="tg" id="tgAuto" aria-label="Подключаться при запуске"></button></div>
-    <div class="row"><div>Отправлять ключ устройства<small>Нужен продавцам, которые ограничивают число устройств</small></div><button class="tg" id="tgHw" aria-label="Отправлять ключ устройства"></button></div>
+    <div class="row"><div>Отправлять ключ устройства<small>Нужен подпискам, которые ограничивают число устройств</small></div><button class="tg" id="tgHw" aria-label="Отправлять ключ устройства"></button></div>
     <div class="row" id="rowPorts"><div>Порты для программ<small id="ports"></small></div></div>
    </div>
    <div class="card"><h3>Как это работает</h3><p class="m" id="how"></p><p class="m" id="ver" style="margin-top:10px"></p></div>
@@ -224,7 +224,7 @@ function draw(){if(!S)return;migrate();plan();if(page=="pMain")head();
  $("sub").textContent=!S.core?"Ядро Xray не найдено — запустите установку заново":S.on?dur()+" · "+(sel?sel.name:""):S.srvs.length?"Нажмите, чтобы подключиться":"Добавьте сервер, чтобы подключиться";
  $("stats").hidden=!S.on;
  const L=lines(),Q=$("quick");
- if(!L.length)Q.innerHTML='<div class="empty"><b>Добавьте первый сервер</b><p>Вставьте ссылку подписки от продавца или ссылки серверов vless, vmess, trojan, ss, hysteria2.</p><button class="pri" onclick="openAdd()">Добавить</button></div>';
+ if(!L.length)Q.innerHTML='<div class="empty"><b>Добавьте первый сервер</b><p>Вставьте ссылку подписки или ссылки серверов vless, vmess, trojan, ss, hysteria2.</p><button class="pri" onclick="openAdd()">Добавить</button></div>';
  else{const g=sel?sel.group:L[0].group;Q.innerHTML=listHtml(L.filter(x=>x.group==g),sel);bind(Q)}
  if(page=="pAll")drawAll();
  const md={sub:"По подписке",split:"Заблокированное",global:"Весь трафик"}[S.set.mode]||"По подписке";
@@ -243,7 +243,7 @@ async function ping(){if(pinging)return;pinging=true;S.srvs.forEach(x=>x.ping=nu
 async function check(){if(checking)return;checking=true;draw();const j=await call("check");checking=false;
  if(j.check){exitCode=j.check.loc&&j.check.loc!="?"?j.check.loc:"";exitTxt=(exitCode?country(exitCode):"?")+" · "+j.check.ms+" мс"}else exitTxt="Нет ответа";draw()}
 function modeMenu(b){const m=$("menu"),c=S.set.mode||"sub";
- m.innerHTML=[["sub","По подписке","Как задал продавец"],["split","Заблокированное","Через сервер только заблокированное"],["global","Весь трафик","Всё, кроме локальной сети"]].map(a=>'<button data-v="'+a[0]+'"'+(a[0]==c?' class="on"':"")+">"+a[1]+"<small>"+a[2]+"</small></button>").join("");
+ m.innerHTML=[["sub","По подписке","Как задано в подписке"],["split","Заблокированное","Через сервер только заблокированное"],["global","Весь трафик","Всё, кроме локальной сети"]].map(a=>'<button data-v="'+a[0]+'"'+(a[0]==c?' class="on"':"")+">"+a[1]+"<small>"+a[2]+"</small></button>").join("");
  m.classList.add("open");const r=b.getBoundingClientRect();m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8))+"px";m.style.top=Math.max(8,r.top-m.offsetHeight-8)+"px";
  m.querySelectorAll("button").forEach(x=>x.onclick=()=>{closeMenu();setMode(x.dataset.v)})}
 function closeMenu(){$("menu").classList.remove("open")}
@@ -266,7 +266,7 @@ function drawAll(){if(!S)return;const q=$("q").value.trim().toLowerCase(),sel=cu
  const L=lines().filter(x=>!q||(x.name+" "+x.hint+" "+x.group+" "+country(x.code)).toLowerCase().includes(q)),A=$("all");
  A.innerHTML=L.length?listHtml(L,sel):'<p class="m" style="margin:8px 4px">'+(S.srvs.length?"Ничего не найдено.":"Серверов пока нет.")+"</p>";bind(A)}
 // ---------- маршруты ----------
-const MH={sub:"Действуют правила продавца: обычно российские сайты и игры идут напрямую, остальное — через сервер.",split:"Через сервер — только заблокированные сайты из списков подписки, остальное напрямую.",global:"Всё через сервер, кроме локальной сети."};
+const MH={sub:"Действуют правила подписки: обычно российские сайты и игры идут напрямую, остальное — через сервер.",split:"Через сервер — только заблокированные сайты из списков подписки, остальное напрямую.",global:"Всё через сервер, кроме локальной сети."};
 function drawRoutes(){if(!S)return;$("segMode").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v==(S.set.mode||"sub")));$("modeHint").textContent=MH[S.set.mode||"sub"];
  if(rulesDraft==null)rulesDraft=Object.assign({},S.set.rules||{});$("segRule").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v==ruleT));$("rules").value=rulesDraft[ruleT]||"";cnt();
  $("rtTabs").style.display=AND()?"":"none";if(!AND())tab("rt","sites")}
@@ -301,7 +301,7 @@ $("tgAuto").onclick=async()=>{await api("set",{auto:!S.set.auto});draw()};
 $("tgHw").onclick=async()=>{await api("set",{hwid:!S.set.hwid});draw()};
 async function loadLog(){const j=await call("log");$("log").textContent=(j.log||"Пусто").trim()}
 // ---------- добавить ----------
-const ADDH="Вставьте ссылку подписки от продавца или ссылки серверов vless, vmess, trojan, ss, hysteria2.";
+const ADDH="Вставьте ссылку подписки или ссылки серверов vless, vmess, trojan, ss, hysteria2.";
 function openAdd(text,hint){closeAll();$("add").classList.add("open");$("addText").value=text||"";$("addHint").textContent=hint||ADDH;if(!text)setTimeout(()=>$("addText").focus(),50)}
 function closeAll(){document.querySelectorAll(".sheet").forEach(s=>s.classList.remove("open"))}
 async function paste(){let t="";try{if(window.NC)t=(await call("clip")).clip||"";else t=await navigator.clipboard.readText()}catch(e){}if(t)$("addText").value=t.trim();else toast("В буфере нет текста",true)}

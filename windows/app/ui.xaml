@@ -562,7 +562,7 @@
           <Border x:Name="QuickEmpty" Style="{StaticResource Card}" VerticalAlignment="Top" Visibility="Collapsed" Padding="18,18">
             <StackPanel>
               <TextBlock Text="Добавьте первый сервер" FontWeight="SemiBold" FontSize="14"/>
-              <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" Margin="0,4,0,12" LineHeight="17" Text="Вставьте ссылку подписки от продавца или ссылки серверов vless, vmess, trojan, ss, hysteria2."/>
+              <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" Margin="0,4,0,12" LineHeight="17" Text="Вставьте ссылку подписки или ссылки серверов vless, vmess, trojan, ss, hysteria2."/>
               <Button x:Name="FirstAddBtn" Style="{StaticResource Pri}" Content="Добавить" HorizontalAlignment="Left"/>
             </StackPanel>
           </Border>
@@ -648,7 +648,7 @@
                         <TextBlock Text="{Binding Info2}" Foreground="{Binding Info2Brush}" FontSize="12" TextWrapping="Wrap" LineHeight="17" Margin="0,4,0,0" Visibility="{Binding Info2Vis}"/>
                       </StackPanel>
                       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-                        <Button Style="{StaticResource Ico}" Uid="web" Tag="{Binding Id}" Content="&#xE774;" ToolTip="Сайт продавца" Visibility="{Binding WebVis}"/>
+                        <Button Style="{StaticResource Ico}" Uid="web" Tag="{Binding Id}" Content="&#xE774;" ToolTip="Кабинет подписки" Visibility="{Binding WebVis}"/>
                         <Button Style="{StaticResource Ico}" Uid="upd" Tag="{Binding Id}" Content="&#xE72C;" ToolTip="Обновить" Visibility="{Binding UpdVis}"/>
                         <Button Style="{StaticResource Ico}" Uid="del" Tag="{Binding Id}" Content="&#xE74D;" ToolTip="Удалить" Visibility="{Binding DelVis}"/>
                         <Button Style="{StaticResource Danger}" Uid="yes" Tag="{Binding Id}" Content="Удалить" Visibility="{Binding YesVis}" Margin="2,0,0,0"/>
@@ -674,7 +674,7 @@
                   <TextBox x:Name="SetSubHours" Grid.Column="1" Style="{StaticResource Field}" Tag="0" Width="80"/>
                 </Grid>
                 <Border Style="{StaticResource Sep}"/>
-                <TextBlock Text="Как представляться продавцу подписки" Style="{StaticResource Lbl}"/>
+                <TextBlock Text="Как представляться серверу подписки" Style="{StaticResource Lbl}"/>
                 <Border Style="{StaticResource SegBox}">
                   <UniformGrid Rows="1">
                     <RadioButton x:Name="HwIncy" Style="{StaticResource Seg}" GroupName="hw" Content="Общий с INCY"/>
@@ -682,11 +682,11 @@
                     <RadioButton x:Name="HwOff" Style="{StaticResource Seg}" GroupName="hw" Content="Не отправлять"/>
                   </UniformGrid>
                 </Border>
-                <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" Margin="2,7,0,0" LineHeight="17" Text="«Общий с INCY» — продавец увидит один компьютер, а не два. Если INCY не установлен, используется собственный идентификатор."/>
+                <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" Margin="2,7,0,0" LineHeight="17" Text="«Общий с INCY» — сервер подписки увидит один компьютер, а не два. Если INCY не установлен, используется собственный идентификатор."/>
                 <TextBlock Text="User-Agent — как программа называется для сайта подписки" Style="{StaticResource Lbl}" Margin="0,12,0,6"/>
                 <TextBox x:Name="SetUa" Style="{StaticResource Field}" Tag="По умолчанию"/>
                 <Border Style="{StaticResource Sep}"/>
-                <CheckBox x:Name="OptInsecure" Style="{StaticResource Switch}" Content="Принимать недействительный сертификат" Tag="Только если у сайта продавца истёк сертификат. Подлинность сайта подписки при этом не проверяется."/>
+                <CheckBox x:Name="OptInsecure" Style="{StaticResource Switch}" Content="Принимать недействительный сертификат" Tag="Только если у сайта подписки истёк сертификат. Подлинность сайта подписки при этом не проверяется."/>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -935,7 +935,7 @@
             </Grid>
             <TextBox x:Name="AddBox" Style="{StaticResource Field}" Height="96" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
                      Tag="https:// — ссылка подписки&#x0a;vless://, vmess://, trojan://, ss://, hysteria2:// — серверы, можно несколько"/>
-            <TextBlock x:Name="AddHint" Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="17" Margin="2,8,0,0" Text="Ссылку подписки даёт продавец. Ctrl+Enter — добавить."/>
+            <TextBlock x:Name="AddHint" Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="17" Margin="2,8,0,0" Text="Ссылка подписки — в личном кабинете. Ctrl+Enter — добавить."/>
             <Grid Margin="0,14,0,0">
               <Button x:Name="PasteBtn" Style="{StaticResource Btn}" HorizontalAlignment="Left">
                 <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE77F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="#B5A8FF"/><TextBlock Text="Вставить из буфера" Margin="8,0,0,0"/></StackPanel>
