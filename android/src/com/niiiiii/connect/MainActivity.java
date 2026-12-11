@@ -27,6 +27,8 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     WebView web; Core core; final ExecutorService pool = Executors.newCachedThreadPool(); final Handler ui = new Handler(Looper.getMainLooper());
     String pendingId; boolean wantOn; volatile String deep; volatile JSONArray appsCache;
+    // 11.12, 1.1.10: обновление — {ver, ready, busy, err}; APK скачивается сам на Wi‑Fi, ставит человек (так требует Android)
+    static final String REPO = "Niiiiiiku/niiiiii-connect"; static volatile JSONObject upd = new JSONObject(); static volatile long updChecked;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -53,12 +55,20 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/ui.html");
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         pool.submit(core::pingAll);
+        pool.submit(() -> updCheck(false));
         deep = deepUrl(getIntent());
         // «Подключаться при запуске»: разрешение на VPN уже дано — включаем сразу
         if (core.set.optBoolean("auto") && !NcVpn.on && core.srvs.length() > 0 && VpnService.prepare(this) == null) { Core.note("автоподключение"); startVpn(); }
     }
     @Override protected void onNewIntent(Intent i) {
-        super.onNewIntent(i); String d = deepUrl(i);
+        super.onNewIntent(i);
+        if ("com.niiiiii.connect.INSTALL".equals(i.getAction())) {    // ответ установщика Android
+            int st = i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999);
+            if (st == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) { Intent c = i.getParcelableExtra(Intent.EXTRA_INTENT); if (c != null) startActivity(c.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            else if (st != android.content.pm.PackageInstaller.STATUS_SUCCESS) { try { upd.put("busy", false).put("err", "Android не установил обновление" + (st == android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED ? " (отменено)" : "")); } catch (Exception ignored) { } Core.note("обновление: статус " + st); web.evaluateJavascript("api('state').then(draw)", null); }
+            return;
+        }
+        String d = deepUrl(i);
         if (d != null) { deep = d; web.evaluateJavascript("api('state').then(draw)", null); }
     }
     /** 11.12: кнопка «Подключить» в кабинете — niiiiii://add/<ссылка подписки>; сами не добавляем, человек жмёт «Добавить» */
@@ -113,7 +123,12 @@ public class MainActivity extends Activity {
                 l.await(3, java.util.concurrent.TimeUnit.SECONDS);
                 return new JSONObject().put("clip", c[0]).toString();
             }
-            case "apps": return new JSONObject().put("apps", apps()).toString();
+            case "apps": {
+                JSONArray kn = new JSONArray(); for (String[] k : Core.KNOWN) kn.put(k[0]);
+                return new JSONObject().put("apps", apps()).put("known", kn).toString();
+            }
+            case "upd": updCheck(true); break;
+            case "updget": err = updInstall(); break;
             case "select":
                 core.set.put("line", a.optString("key")); core.save();
                 if (NcVpn.on) { startService(new Intent(this, NcVpn.class).setAction(NcVpn.START)); err = waitOn(); }
@@ -125,13 +140,15 @@ public class MainActivity extends Activity {
             case "disconnect": startService(new Intent(this, NcVpn.class).setAction(NcVpn.STOP)); for (int i = 0; i < 30 && NcVpn.on; i++) Thread.sleep(100); break;
             case "set": {
                 String md = a.optString("mode"); if (md.equals("sub") || md.equals("split") || md.equals("global")) core.set.put("mode", md);
-                for (String k : new String[]{"hwid", "auto"}) if (a.has(k)) core.set.put(k, a.optBoolean(k));
+                for (String k : new String[]{"hwid", "auto", "autoupd"}) if (a.has(k)) core.set.put(k, a.optBoolean(k));
+                JSONArray pf = a.optJSONArray("poff");
+                if (pf != null) { JSONArray r = new JSONArray(); for (int i = 0; i < pf.length() && i < 200; i++) { String v = pf.optString(i); if (Core.known(v)) r.put(v); } core.set.put("poff", r); }
                 JSONObject ru = a.optJSONObject("rules");
                 if (ru != null) { JSONObject r = new JSONObject(); for (String k : new String[]{"proxy", "direct", "block"}) { String v = ru.optString(k); r.put(k, v.length() > 100000 ? v.substring(0, 100000) : v); } core.set.put("rules", r); }
                 JSONArray ap = a.optJSONArray("apps");
                 if (ap != null) { JSONArray r = new JSONArray(); for (int i = 0; i < ap.length() && i < 500; i++) { String v = ap.optString(i); if (v.matches("[A-Za-z0-9_.]{1,200}")) r.put(v); } core.set.put("apps", r); NcVpn.rebuild = true; }
                 core.save();
-                if (NcVpn.on && (a.has("mode") || ru != null || ap != null)) { startService(new Intent(this, NcVpn.class).setAction(NcVpn.START)); err = waitOn(); }
+                if (NcVpn.on && (a.has("mode") || ru != null || ap != null || pf != null)) { startService(new Intent(this, NcVpn.class).setAction(NcVpn.START)); err = waitOn(); }
                 break;
             }
             case "check":
@@ -167,7 +184,8 @@ public class MainActivity extends Activity {
                     .put("line", core.set.optString("line")).put("core", true).put("err", err == null ? JSONObject.NULL : err);
             deep = null;
             o.put("set", new JSONObject().put("mode", core.set.optString("mode", "sub")).put("tun", true).put("hwid", core.set.optBoolean("hwid", true)).put("socks", Core.SOCKS).put("http", 0)
-                    .put("auto", core.set.optBoolean("auto")).put("rules", core.set.optJSONObject("rules")).put("apps", core.set.optJSONArray("apps")));
+                    .put("auto", core.set.optBoolean("auto")).put("rules", core.set.optJSONObject("rules")).put("apps", core.set.optJSONArray("apps")).put("poff", core.set.optJSONArray("poff")).put("autoupd", core.set.optBoolean("autoupd", true)));
+            o.put("upd", upd);
             JSONArray subs = new JSONArray();
             for (int i = 0; i < core.subs.length(); i++) {
                 JSONObject s = core.subs.getJSONObject(i), x = new JSONObject();
@@ -200,6 +218,71 @@ public class MainActivity extends Activity {
             r.put(new JSONObject().put("pkg", pk).put("name", String.valueOf(ri.loadLabel(pm))).put("icon", ic));
         }
         return appsCache = r;
+    }
+
+    static byte[] httpGet(String u, int max) throws Exception {
+        java.net.HttpURLConnection q = (java.net.HttpURLConnection) new java.net.URL(u).openConnection(java.net.Proxy.NO_PROXY);
+        q.setConnectTimeout(15000); q.setReadTimeout(60000); q.setRequestProperty("User-Agent", "NiiiiiiConnect");
+        if (q.getResponseCode() != 200) throw new Exception("GitHub ответил " + q.getResponseCode());
+        try (java.io.InputStream in = q.getInputStream()) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[65536]; int n;
+            while ((n = in.read(b)) > 0) { o.write(b, 0, n); if (o.size() > max) throw new Exception("файл слишком большой"); }
+            return o.toByteArray();
+        }
+    }
+    static int[] vnum(String v) { String[] p = v.replaceAll("[^0-9.]", "").split("\\."); int[] r = new int[3]; for (int i = 0; i < 3 && i < p.length; i++) try { r[i] = Integer.parseInt(p[i]); } catch (Exception ignored) { } return r; }
+    static boolean newer(String a, String b) { int[] x = vnum(a), y = vnum(b); for (int i = 0; i < 3; i++) if (x[i] != y[i]) return x[i] > y[i]; return false; }
+    java.io.File updFile(String v) { return new java.io.File(getCacheDir(), "NiiiiiiConnect-" + v + ".apk"); }
+    /** раз в 6 часов: есть ли новый выпуск; на Wi‑Fi сразу скачать и проверить APK */
+    void updCheck(boolean force) {
+        try {
+            if (!force && (!core.set.optBoolean("autoupd", true) || System.currentTimeMillis() - updChecked < 6 * 3600_000L)) return;
+            updChecked = System.currentTimeMillis();
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"tag_name\"\\s*:\\s*\"v?(\\d+\\.\\d+\\.\\d+)\"").matcher(new String(httpGet("https://api.github.com/repos/" + REPO + "/releases/latest", 1 << 20), "UTF-8"));
+            if (!m.find() || !newer(m.group(1), Core.VER)) { upd = new JSONObject(); return; }
+            String v = m.group(1); upd = new JSONObject().put("ver", v).put("ready", updFile(v).exists());
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (!updFile(v).exists() && cm != null && !cm.isActiveNetworkMetered()) { updDownload(v); upd = new JSONObject().put("ver", v).put("ready", true); }
+            Core.note("есть версия " + v);
+            ui.post(() -> web.evaluateJavascript("api('state').then(draw)", null));
+        } catch (Exception e) { Core.note("проверка обновлений: " + e.getMessage()); }
+    }
+    void updDownload(String v) throws Exception {
+        String name = "NiiiiiiConnect-" + v + ".apk", base = "https://github.com/" + REPO + "/releases/download/v" + v + "/";
+        java.util.regex.Matcher w = java.util.regex.Pattern.compile("([0-9a-f]{64})\\s+\\*?" + java.util.regex.Pattern.quote(name)).matcher(new String(httpGet(base + "SHA256SUMS.txt", 1 << 16), "UTF-8"));
+        if (!w.find()) throw new Exception("в выпуске нет контрольной суммы");
+        byte[] apk = httpGet(base + name, 200 << 20);
+        StringBuilder h = new StringBuilder(); for (byte x : java.security.MessageDigest.getInstance("SHA-256").digest(apk)) h.append(String.format("%02x", x));
+        if (!h.toString().equals(w.group(1))) throw new Exception("контрольная сумма не совпала");
+        for (java.io.File f : getCacheDir().listFiles()) if (f.getName().endsWith(".apk")) f.delete();
+        java.io.File t = new java.io.File(getCacheDir(), name + ".part"); try (java.io.FileOutputStream o = new java.io.FileOutputStream(t)) { o.write(apk); }
+        if (!t.renameTo(updFile(v))) throw new Exception("не удалось сохранить файл");
+    }
+    /** кнопка «Обновить»: скачать (если ещё нет) и передать установщику Android — он спросит подтверждение */
+    String updInstall() {
+        String v = upd.optString("ver"); if (v.isEmpty()) return "новой версии нет";
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                ui.post(() -> startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))));
+                return "Разрешите установку обновлений для Niiiiii Connect и нажмите «Обновить» ещё раз";
+            }
+            upd.put("busy", true).put("err", JSONObject.NULL);
+            if (!updFile(v).exists()) updDownload(v);
+            android.content.pm.PackageInstaller pi = getPackageManager().getPackageInstaller();
+            android.content.pm.PackageInstaller.SessionParams sp = new android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            sp.setAppPackageName(getPackageName());
+            int sid = pi.createSession(sp);
+            try (android.content.pm.PackageInstaller.Session se = pi.openSession(sid)) {
+                try (java.io.OutputStream o = se.openWrite("app.apk", 0, updFile(v).length()); java.io.FileInputStream in = new java.io.FileInputStream(updFile(v))) {
+                    byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); se.fsync(o);
+                }
+                android.app.PendingIntent p = android.app.PendingIntent.getActivity(this, 3, new Intent(this, MainActivity.class).setAction("com.niiiiii.connect.INSTALL").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0));
+                se.commit(p.getIntentSender());
+            }
+            upd.put("ready", true); Core.note("обновление " + v + " передано установщику");
+            return null;
+        } catch (Exception e) { try { upd.put("busy", false); } catch (Exception ignored) { } Core.note("обновление: " + e.getMessage()); return "обновление не скачалось: " + e.getMessage(); }
     }
 
     @Override public void onBackPressed() {

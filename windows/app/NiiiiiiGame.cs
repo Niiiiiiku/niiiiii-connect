@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.9.0")]
+[assembly: AssemblyVersion("1.1.10.0")]
 
 namespace NiiiiiiGame
 {
@@ -586,6 +586,7 @@ namespace NiiiiiiGame
             F<Button>("SegProxy").Click += (s, e) => { if (Tun) { OptTun.IsChecked = false; SetTun(false); } };
             F<Button>("SegTun").Click += (s, e) => { if (!Tun) { OptTun.IsChecked = true; SetTun(true); } };
             TunPillUpd();
+            var ou = F<CheckBox>("OptUpd"); ou.IsChecked = Flag("autoupd", true); ou.Click += (s, e) => { S["autoupd"] = ou.IsChecked == true; SaveSettings(); if (ou.IsChecked == true) UpdCheck(); };
             OptTray.IsChecked = Flag("tray", true); OptTray.Click += (s, e) => { S["tray"] = OptTray.IsChecked == true; SaveSettings(); };
             var view = CollectionViewSource.GetDefaultView(Lines); view.GroupDescriptions.Add(new PropertyGroupDescription("Group"));
             Chart.SizeChanged += (s, e) => DrawChart();
@@ -598,6 +599,7 @@ namespace NiiiiiiGame
             LoadLines();
             SetOff();
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; timer.Tick += (s, e) => Tick(); timer.Start();
+            if (!shot) { var ut = new DispatcherTimer { Interval = TimeSpan.FromHours(6) }; ut.Tick += (s, e) => UpdCheck(); ut.Start(); var u0 = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) }; u0.Tick += (s, e) => { u0.Stop(); UpdCheck(); }; u0.Start(); }
             W.Loaded += (s, e) => W.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(Started));
             if (Array.IndexOf(a, "--autostart") >= 0) { if (Flag("tray", true)) { W.ShowActivated = false; W.Loaded += (s, e) => W.Hide(); } else W.WindowState = WindowState.Minimized; }
             if (shot) { W.WindowStartupLocation = WindowStartupLocation.Manual; W.Left = -3000; W.Top = 0; W.ShowActivated = false; W.ShowInTaskbar = false; }
@@ -1397,6 +1399,7 @@ namespace NiiiiiiGame
         void Tick()
         {
             tick++;
+            if (updSetup != null && tick % 5 == 0) { updOff = on || busy ? 0 : updOff + 5; if (updOff >= 60 || (on && !busy && IdleSec() >= 600)) UpdInstall(); }
             if (!shot) { var f = P("add-link.txt"); if (System.IO.File.Exists(f)) { string u = null; try { u = System.IO.File.ReadAllText(f).Trim(); System.IO.File.Delete(f); } catch { } if (u != null) DeepAdd(u); } }
             if (tick % 3 == 0 && !shot) Incy();
             if (on && !busy)
@@ -1697,35 +1700,133 @@ namespace NiiiiiiGame
         }
         // 11.12: известные программы, найденные на ПК, попадают в список один раз (дальше список целиком в руках человека).
         // Через сервер — то, что из России не работает или работает плохо; торренты — напрямую, им на сервере не место
+        // известные программы, которым в России нужен сервер (и торренты — напрямую). Путь: обычный, с «*» вместо папки версии
+        // или «pkg:Пакет\файл» — программа из Microsoft Store (папку берём из реестра, саму папку WindowsApps читать нельзя)
         static readonly string[][] KnownApps = {
-            new[] { "proxy", @"%APPDATA%\Telegram Desktop\Telegram.exe", @"%ProgramW6432%\Telegram Desktop\Telegram.exe" },
-            new[] { "proxy", @"%LOCALAPPDATA%\AnthropicClaude\claude.exe" },
+            new[] { "proxy", @"%APPDATA%\Telegram Desktop\Telegram.exe", @"%ProgramW6432%\Telegram Desktop\Telegram.exe", @"pkg:TelegramMessengerLLP.TelegramDesktop\Telegram.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\AnthropicClaude\claude.exe", @"pkg:Claude\app\claude.exe" },
             new[] { "proxy", @"%LOCALAPPDATA%\Programs\cursor\Cursor.exe" },
             new[] { "proxy", @"%LOCALAPPDATA%\Programs\Windsurf\Windsurf.exe" },
-            new[] { "proxy", @"%APPDATA%\Spotify\Spotify.exe" },
+            new[] { "proxy", @"%APPDATA%\Spotify\Spotify.exe", @"pkg:SpotifyAB.SpotifyMusic\Spotify.exe" },
             new[] { "proxy", @"%LOCALAPPDATA%\Figma\Figma.exe" },
             new[] { "proxy", @"%LOCALAPPDATA%\slack\slack.exe" },
             new[] { "proxy", @"%LOCALAPPDATA%\Programs\signal-desktop\Signal.exe" },
-            new[] { "proxy", @"%LOCALAPPDATA%\WhatsApp\WhatsApp.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\WhatsApp\WhatsApp.exe", @"pkg:5319275A.WhatsAppDesktop\WhatsApp.Root.exe" },
             new[] { "direct", @"%ProgramW6432%\qBittorrent\qbittorrent.exe", @"%ProgramFiles(x86)%\qBittorrent\qbittorrent.exe" },
             new[] { "direct", @"%APPDATA%\uTorrent\uTorrent.exe", @"%APPDATA%\uTorrent Web\utweb.exe" },
             new[] { "direct", @"%APPDATA%\BitTorrent\BitTorrent.exe" },
             new[] { "direct", @"%ProgramW6432%\Transmission\transmission-qt.exe" },
             new[] { "direct", @"%ProgramW6432%\Tixati\tixati.exe" },
+            // 11.12, 1.1.10: ИИ и другие заблокированные
+            new[] { "proxy", @"pkg:OpenAI.ChatGPT-Desktop\app\ChatGPT.exe", @"%LOCALAPPDATA%\Programs\ChatGPT\ChatGPT.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Programs\Perplexity\Perplexity.exe", @"%LOCALAPPDATA%\Programs\perplexity-desktop\Perplexity.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Programs\Kiro\Kiro.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Programs\Zed\Zed.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Programs\Warp\warp.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Programs\Notion\Notion.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Grammarly\DesktopIntegrations\Grammarly.Desktop.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\JetBrains\Toolbox\bin\jetbrains-toolbox.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Viber\Viber.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Roblox\Versions\*\RobloxPlayerBeta.exe" },
         };
+        static string KnownPath(string[] k)
+        {
+            foreach (var c in k.Skip(1))
+                try
+                {
+                    if (c.StartsWith("pkg:"))
+                    {
+                        var i = c.IndexOf('\\'); var pk = c.Substring(4, i - 4) + "_";
+                        using (var r = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"))
+                            foreach (var n in r == null ? new string[0] : r.GetSubKeyNames())
+                            {
+                                if (!n.StartsWith(pk, StringComparison.OrdinalIgnoreCase)) continue;
+                                using (var q = r.OpenSubKey(n)) { var root = q == null ? null : q.GetValue("PackageRootFolder") as string; if (root != null) return System.IO.Path.Combine(root, c.Substring(i + 1)); }
+                            }
+                        continue;
+                    }
+                    var e = Environment.ExpandEnvironmentVariables(c); if (e.Contains("%")) continue;
+                    var st = e.IndexOf("\\*\\");
+                    if (st > 0)
+                    {
+                        var d = e.Substring(0, st); if (!System.IO.Directory.Exists(d)) continue;
+                        var f = System.IO.Directory.GetDirectories(d).OrderByDescending(x => System.IO.Directory.GetLastWriteTimeUtc(x)).Select(x => System.IO.Path.Combine(x, e.Substring(st + 3))).FirstOrDefault(System.IO.File.Exists);
+                        if (f != null) return f; continue;
+                    }
+                    if (System.IO.File.Exists(e)) return e;
+                }
+                catch { }
+            return null;
+        }
+        static string KnownName(string[] k) { return System.IO.Path.GetFileName(k[1]).ToLowerInvariant(); }
+        // программы по умолчанию: при каждом запуске добавляем найденные известные, которых ещё не предлагали
+        // (удалённую человеком повторно не добавляем: имя запоминается в appsSeeded)
         void SeedApps()
         {
-            if (shot || S.ContainsKey("appsSeed")) return; int n = 0;
+            if (shot) return; int n = 0;
+            var seeded = new HashSet<string>(S.ContainsKey("appsSeeded") && S["appsSeeded"] is System.Collections.IEnumerable && !(S["appsSeeded"] is string) ? ((System.Collections.IEnumerable)S["appsSeeded"]).Cast<object>().Select(x => x + "") : new string[0], StringComparer.OrdinalIgnoreCase);
+            if (!S.ContainsKey("appsSeeded") && S.ContainsKey("appsSeed")) foreach (var k in KnownApps.Take(14)) seeded.Add(KnownName(k));   // до 1.1.10 предлагали первые 14
             foreach (var k in KnownApps)
             {
-                var f = k.Skip(1).Select(Environment.ExpandEnvironmentVariables).FirstOrDefault(x => !x.Contains("%") && System.IO.File.Exists(x)); if (f == null) continue;
-                var nm = System.IO.Path.GetFileName(f);
-                if (St.L.Apps.Any(x => string.Equals(System.IO.Path.GetFileName(x.Path), nm, StringComparison.OrdinalIgnoreCase))) continue;
+                var nm = KnownName(k); if (seeded.Contains(nm)) continue;
+                var f = KnownPath(k); if (f == null) continue;
+                seeded.Add(nm);
+                if (St.L.Apps.Any(x => string.Equals(System.IO.Path.GetFileName(x.Path), System.IO.Path.GetFileName(f), StringComparison.OrdinalIgnoreCase)) || Discord.Mine(f)) continue;
                 St.L.Apps.Add(new AppRule { Path = f, Name = AppName(f), Mode = k[0] }); n++;
             }
-            S["appsSeed"] = true; SaveSettings();
+            S["appsSeed"] = true; S["appsSeeded"] = seeded.OrderBy(x => x).ToList(); SaveSettings();
             if (n > 0) { St.Save(); Note("программы по умолчанию: добавлено " + n); }
         }
+        // 11.12, 1.1.10: автообновление. Установленная программа сама скачивает новый выпуск с GitHub, сверяет SHA-256
+        // по списку сумм выпуска и ставит его, когда минуту не подключена или 10 минут никто не трогает компьютер (тогда переподключается).
+        // Переносная (не в папке установщика) только сообщает о новой версии.
+        const string Repo = "Niiiiiiku/niiiiii-connect"; string updSetup, updVer; bool updBusy; int updOff;
+        static bool Installed { get { try { return string.Equals(System.IO.Path.GetDirectoryName(Exe), System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Niiiiii Connect"), StringComparison.OrdinalIgnoreCase); } catch { return false; } } }
+        static string HttpGet(string u)
+        {
+            var q = (HttpWebRequest)WebRequest.Create(u); q.UserAgent = "NiiiiiiConnect"; q.Timeout = 20000;
+            using (var r = q.GetResponse()) using (var sr = new System.IO.StreamReader(r.GetResponseStream())) return sr.ReadToEnd();
+        }
+        async void UpdCheck()
+        {
+            if (shot || updBusy || updSetup != null || !Flag("autoupd", true)) return; updBusy = true;
+            try
+            {
+                var cur = Assembly.GetExecutingAssembly().GetName().Version; bool inst = Installed;
+                var r = await Task.Run(() =>
+                {
+                    var m = Regex.Match(HttpGet("https://api.github.com/repos/" + Repo + "/releases/latest"), "\"tag_name\"\\s*:\\s*\"v?(\\d+\\.\\d+\\.\\d+)\"");
+                    if (!m.Success) return null; var v = m.Groups[1].Value;
+                    if (new Version(v) <= new Version(cur.Major, cur.Minor, cur.Build)) return null;
+                    if (!inst) return new[] { v, "" };
+                    string name = "NiiiiiiConnect-Setup-" + v + ".exe", bas = "https://github.com/" + Repo + "/releases/download/v" + v + "/";
+                    var want = Regex.Match(HttpGet(bas + "SHA256SUMS.txt"), "([0-9a-f]{64})\\s+\\*?" + Regex.Escape(name));
+                    if (!want.Success) throw new Exception("в выпуске нет контрольной суммы");
+                    var f = System.IO.Path.Combine(System.IO.Path.GetTempPath(), name);
+                    using (var w = new WebClient()) { w.Headers["User-Agent"] = "NiiiiiiConnect"; w.DownloadFile(bas + name, f); }
+                    string got; using (var h = System.Security.Cryptography.SHA256.Create()) using (var fs = System.IO.File.OpenRead(f)) got = BitConverter.ToString(h.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+                    if (got != want.Groups[1].Value) { try { System.IO.File.Delete(f); } catch { } throw new Exception("контрольная сумма не совпала"); }
+                    return new[] { v, f };
+                });
+                if (r == null) return;
+                if (r[1] == "") { Note("есть версия " + r[0]); if (Txt("updSaid", "") != r[0]) { S["updSaid"] = r[0]; SaveSettings(); Toast2("Вышла версия " + r[0] + ": скачайте установщик на GitHub, дальше программа будет обновляться сама"); } return; }
+                updVer = r[0]; updSetup = r[1]; updOff = 0; Note("обновление " + updVer + " скачано и проверено, поставлю, когда будет можно");
+            }
+            catch (Exception e) { Note("проверка обновлений: " + e.Message); }
+            finally { updBusy = false; }
+        }
+        void UpdInstall()
+        {
+            var f = updSetup; updSetup = null; if (f == null || !System.IO.File.Exists(f)) return;
+            Note("ставлю обновление " + updVer + (on ? " и переподключаюсь" : ""));
+            try { Process.Start(new ProcessStartInfo(f, "/quiet /run" + (W.IsVisible ? "" : " /hidden") + (on ? " /connect" : "")) { UseShellExecute = false }); }
+            catch (Exception e) { Note("обновление не запустилось: " + e.Message); return; }
+            W.Close();
+        }
+        [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint Size, Time; }
+        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput i);
+        static int IdleSec() { var i = new LastInput { Size = 8 }; return GetLastInputInfo(ref i) ? (int)(((uint)Environment.TickCount - i.Time) / 1000) : 0; }
         async void SetTun(bool v)
         {
             S["tun"] = v; SaveSettings(); Note("режим TUN: " + (v ? "вкл" : "выкл"));
@@ -1830,6 +1931,13 @@ namespace NiiiiiiGame
                     run.Add(new[] { AppName(f), f });
                 }
                 catch { }
+            }
+            // установленные известные программы, которых нет в списке (например, удалённые раньше)
+            var known = KnownApps.Where(k => k[0] == "proxy").Select(KnownPath).Where(f => f != null && !St.L.Apps.Any(x => string.Equals(System.IO.Path.GetFileName(x.Path), System.IO.Path.GetFileName(f), StringComparison.OrdinalIgnoreCase)) && !run.Any(x => string.Equals(x[1], f, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (known.Count > 0)
+            {
+                m.Items.Add(new Separator()); m.Items.Add(new MenuItem { Header = "Обычно нужны через сервер", IsEnabled = false });
+                foreach (var f0 in known.OrderBy(AppName)) { var f = f0; m.Items.Add(Item(AppName(f), "", () => AddApp(f))); }
             }
             if (run.Count > 0)
             {

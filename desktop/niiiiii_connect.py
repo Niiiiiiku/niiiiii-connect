@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.9"
+VER = "1.1.10"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -185,7 +185,7 @@ class Store:
     def __init__(s):
         os.makedirs(DATA, exist_ok=True); os.chmod(DATA, 0o700)
         s.subs = jload("subs.json", []); s.srvs = jload("servers.json", [])
-        s.set = {"mode": "sub", "tun": False, "socks": 10808, "http": 10809, "hwid": True, "line": "", "ua": "", "auto": False, "rules": {"proxy": "", "direct": "", "block": ""}, **jload("settings.json", {})}
+        s.set = {"mode": "sub", "tun": False, "socks": 10808, "http": 10809, "hwid": True, "line": "", "ua": "", "auto": False, "autoupd": True, "rules": {"proxy": "", "direct": "", "block": ""}, **jload("settings.json", {})}
         s.lock = threading.RLock()
 
     def save(s):
@@ -546,7 +546,56 @@ def recover():
 
 
 # ---------------- окно (страница) ----------------
-TOKEN = secrets.token_urlsafe(16)
+TOKEN = os.environ.pop("NC_TOKEN", "") or secrets.token_urlsafe(16)   # после обновления окно остаётся с тем же адресом
+
+
+# ---------- автообновление (11.12, 1.1.10) ----------
+# Установленная программа (install.sh кладёт её в …/app рядом с …/bin) раз в 6 часов смотрит последний выпуск на GitHub,
+# скачивает архив, сверяет SHA-256 по списку сумм выпуска и заменяет свои файлы; новая версия начинает работать
+# после «Перезапустить» в окне или при следующем запуске. Запущенная из распакованной папки — только сообщает о версии.
+REPO = "Niiiiiiku/niiiiii-connect"; UPD = {}
+
+
+def vtuple(v): return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def installed(): return os.path.basename(APPDIR) == "app" and os.path.isdir(os.path.join(os.path.dirname(APPDIR), "bin"))
+
+
+def upd_check():
+    global UPD
+    if not ST.set.get("autoupd", True) or UPD.get("ready"): return
+    try:
+        def get(u):
+            q = urllib.request.Request(u, headers={"User-Agent": "NiiiiiiConnect"})
+            with urllib.request.urlopen(q, timeout=60) as r: return r.read()
+        v = re.search(r'"tag_name"\s*:\s*"v?(\d+\.\d+\.\d+)"', get(f"https://api.github.com/repos/{REPO}/releases/latest").decode())
+        if not v or vtuple(v[1]) <= vtuple(VER): return
+        v = v[1]
+        if not installed(): UPD = {"ver": v, "ready": False}; log("есть версия", v); return
+        name = f"NiiiiiiConnect-{v}-linux-macos.tar.gz"; base = f"https://github.com/{REPO}/releases/download/v{v}/"
+        want = re.search(r"([0-9a-f]{64})\s+\*?" + re.escape(name), get(base + "SHA256SUMS.txt").decode())
+        if not want: raise ValueError("в выпуске нет контрольной суммы")
+        data = get(base + name)
+        if hashlib.sha256(data).hexdigest() != want[1]: raise ValueError("контрольная сумма не совпала")
+        import io, tarfile
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
+            for m in t.getmembers():
+                f = m.name.split("/", 1)[-1]
+                if not m.isfile() or "/" in f: continue
+                dst = os.path.join(APPDIR, f) if f in ("niiiiii_connect.py", "ui.html", "icon.png") else os.path.join(os.path.dirname(APPDIR), "bin", f) if f in ("geoip.dat", "geosite.dat") else None
+                if not dst: continue
+                tmp = dst + ".new"
+                with open(tmp, "wb") as o: o.write(t.extractfile(m).read())
+                os.replace(tmp, dst)
+        UPD = {"ver": v, "ready": True}; log("обновление", v, "установлено, работает после перезапуска")
+    except Exception as e: log("проверка обновлений:", getattr(e, "reason", e))
+
+
+def upd_loop():
+    time.sleep(30)
+    while True:
+        upd_check(); time.sleep(6 * 3600)
 ST = CORE = None
 PINGS = {}
 
@@ -555,7 +604,7 @@ def state():
     st = ST; subs = []
     for sb in st.subs:
         subs.append({**{k: sb.get(k) for k in ("id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support")}, "ours": ours(sb.get("url") or "")})
-    return {"ver": VER, "os": OS_NAME, "on": CORE.on, "since": CORE.since, "line": st.set.get("line"), "set": {k: st.set.get(k) for k in ("mode", "tun", "socks", "http", "hwid", "auto", "rules")},
+    return {"ver": VER, "os": OS_NAME, "on": CORE.on, "since": CORE.since, "line": st.set.get("line"), "set": {k: st.set.get(k) for k in ("mode", "tun", "socks", "http", "hwid", "auto", "autoupd", "rules")}, "upd": UPD,
             "subs": subs, "srvs": [{"key": srvkey(x), "name": x["name"], "kind": x.get("kind", ""), "sub": x["sub"], "ping": PINGS.get(srvkey(x))} for x in st.srvs],
             "core": bool(xray_path())}
 
@@ -607,7 +656,7 @@ class H(BaseHTTPRequestHandler):
         elif p == "/api/disconnect": CORE.disconnect()
         elif p == "/api/set":
             if a.get("mode") in ("sub", "split", "global"): ST.set["mode"] = a["mode"]
-            for k in ("tun", "hwid", "auto"):
+            for k in ("tun", "hwid", "auto", "autoupd"):
                 if k in a: ST.set[k] = bool(a[k])
             if isinstance(a.get("rules"), dict): ST.set["rules"] = {k: str(a["rules"].get(k) or "")[:100000] for k in ("proxy", "direct", "block")}
             ST.save()
@@ -625,6 +674,14 @@ class H(BaseHTTPRequestHandler):
                 ms = int((time.perf_counter() - t0) * 1000); loc = re.search(r"loc=(\w+)", tr)
                 return s.send(200, {**state(), "check": {"loc": loc[1] if loc else "?", "ms": ms}})
             except Exception as e: err = "проверка не прошла: " + str(getattr(e, "reason", e))
+        elif p == "/api/restart":
+            # перезапуск в новую версию: тот же порт и ключ, окно просто перезагрузится
+            was = CORE.on; CORE.disconnect(); s.send(200, {"ok": True})
+            def again():
+                time.sleep(0.3); s.server.server_close()
+                env = dict(os.environ, NC_TOKEN=TOKEN)
+                os.execve(sys.executable, [sys.executable, os.path.join(APPDIR, "niiiiii_connect.py"), "--port", str(s.server.server_port), "--no-browser"] + (["--connect"] if was else []), env)
+            threading.Thread(target=again, daemon=True).start(); return
         elif p == "/api/quit":
             CORE.disconnect(); s.send(200, {"ok": True}); threading.Thread(target=lambda: (time.sleep(0.3), os._exit(0)), daemon=True).start(); return
         else: return s.send(404, {"err": "нет"})
@@ -659,7 +716,8 @@ def main():
     url = f"http://127.0.0.1:{prt}/?k={TOKEN}"; log("окно:", f"127.0.0.1:{prt}")
     print("Niiiiii Connect:", url, flush=True)
     threading.Thread(target=ping_all, daemon=True).start()
-    if ST.set.get("auto") and ST.srvs: threading.Thread(target=lambda: log("автоподключение:", CORE.connect() or "ок"), daemon=True).start()
+    threading.Thread(target=upd_loop, daemon=True).start()
+    if (ST.set.get("auto") or "--connect" in a) and ST.srvs: threading.Thread(target=lambda: log("автоподключение:", CORE.connect() or "ок"), daemon=True).start()
     if "--no-browser" not in a: threading.Timer(0.4, open_window, [url]).start()
     try: srv.serve_forever()
     finally: bye()

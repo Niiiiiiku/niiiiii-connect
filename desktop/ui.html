@@ -71,6 +71,7 @@ pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consola
  <!-- главный экран -->
  <section class="page on" id="pMain">
   <div id="plan" class="banner" hidden></div>
+  <div id="updb" class="banner" hidden></div>
   <div class="hero">
    <div id="pw" class="power" onclick="toggle()" role="button" aria-label="Подключить">
     <svg class="spin" viewBox="0 0 168 168"><circle cx="84" cy="84" r="82" fill="none" stroke="#b5a8ff" stroke-width="2.5" stroke-dasharray="14 40" stroke-linecap="round"/></svg>
@@ -101,6 +102,7 @@ pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consola
     <div style="display:flex;align-items:center;gap:10px;margin-top:10px"><span class="cnt" id="rcnt"></span><button class="pri" onclick="saveRules()">Сохранить</button></div></div>
   </div>
   <div class="scroll" id="rtApps" hidden>
+   <div class="card" id="kCard" hidden><h3>Через сервер</h3><p class="m">Эти программы в России работают только через сервер, поэтому их адреса всегда идут через него — в любом режиме. Выключите, если программе это не нужно.</p><div id="kapps" style="margin-top:6px"></div></div>
    <div class="card"><h3>Программы напрямую</h3><p class="m">Отмеченные программы идут мимо сервера, остальные — через сервер. Подойдёт для банков и игр. Изменения применяются сразу.</p>
     <input type="search" id="aq" placeholder="Поиск программы" oninput="drawApps()" style="margin-top:12px"><div id="apps" style="margin-top:6px"></div></div>
   </div>
@@ -111,6 +113,7 @@ pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consola
   <div class="scroll" id="stMain">
    <div class="card">
     <div class="row"><div>Подключаться при запуске<small>Сразу включить последний выбранный сервер</small></div><button class="tg" id="tgAuto" aria-label="Подключаться при запуске"></button></div>
+    <div class="row"><div>Обновляться автоматически<small id="updHint">Новая версия скачивается с GitHub и проверяется</small></div><button class="tg" id="tgUpd" aria-label="Обновляться автоматически"></button></div>
     <div class="row"><div>Отправлять ключ устройства<small>Нужен подпискам, которые ограничивают число устройств</small></div><button class="tg" id="tgHw" aria-label="Отправлять ключ устройства"></button></div>
     <div class="row" id="rowPorts"><div>Порты для программ<small id="ports"></small></div></div>
    </div>
@@ -216,7 +219,19 @@ function srvHtml(x,sel){return '<div class="srv'+(sel&&x.key==sel.key?" sel":"")
 function listHtml(ls,sel){let h="",g=null;for(const x of ls){if(x.group!==g){g=x.group;h+='<div class="grp">'+esc(g)+"</div>"}h+=srvHtml(x,sel)}return h}
 function bind(el){el.querySelectorAll(".srv").forEach(e=>e.onclick=()=>pick(e.dataset.k))}
 function cur(){const L=lines();return L.find(x=>x.key==S.line)||L[0]}
-function draw(){if(!S)return;migrate();plan();if(page=="pMain")head();
+// 11.12, 1.1.10: обновление. Android: APK скачивается сам на Wi‑Fi, ставит человек; Linux/macOS: файлы уже заменены — нужен перезапуск
+function updB(){const el=$("updb"),u=S.upd||{};if(!u.ver){el.hidden=true;return}
+ let t,b;
+ if(AND()){t=u.busy?"Ставлю версию "+u.ver+"…":"Вышла версия "+u.ver+(u.err?" · "+u.err:"");b=u.busy?"":'<button class="btn" id="updGo">Обновить</button>'}
+ else if(u.ready){t="Версия "+u.ver+" установлена, заработает после перезапуска";b='<button class="btn" id="updGo">Перезапустить</button>'}
+ else{t="Вышла версия "+u.ver;b='<a class="btn" href="https://github.com/Niiiiiiku/niiiiii-connect/releases/latest" target="_blank" rel="noopener noreferrer">Скачать</a>'}
+ el.innerHTML="<div>"+esc(t)+"</div>"+b;el.hidden=false;const g=$("updGo");if(g)g.onclick=updGo}
+async function updGo(){
+ if(AND()){S.upd.busy=true;updB();await api("updget");updB();return}
+ $("updb").innerHTML="<div>Перезапускаю…</div>";try{await call("restart")}catch(e){}
+ for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,500));try{await call("state");location.reload();return}catch(e){}}
+ toast("Программа не запустилась снова — откройте её заново",true)}
+function draw(){if(!S)return;migrate();plan();updB();if(page=="pMain")head();
  if(lastOn!==null&&lastOn!==S.on&&!busy)check();lastOn=S.on;
  const pw=$("pw");pw.className="power"+(S.on?" on":"")+(busy?" busy":"");pw.setAttribute("aria-label",S.on?"Отключить":"Подключить");
  $("status").textContent=busy?(S.on?"Переключение…":"Подключение…"):S.on?"Подключено":"Отключено";
@@ -280,15 +295,21 @@ function tab(g,t){const tabs=$(g=="rt"?"rtTabs":"setTabs");tabs.querySelectorAll
  else{$("stMain").hidden=t!="main";$("stSubs").hidden=t!="subs";$("stLog").hidden=t!="log";if(t=="log")loadLog()}}
 $("rtTabs").querySelectorAll("button").forEach(b=>b.onclick=()=>tab("rt",b.dataset.t));
 $("setTabs").querySelectorAll("button").forEach(b=>b.onclick=()=>tab("set",b.dataset.t));
-async function loadApps(){if(APPS){drawApps();return}$("apps").innerHTML='<p class="m">Загружаю список…</p>';const j=await call("apps");APPS=j.apps||[];drawApps()}
-function drawApps(){if(!APPS)return;const q=$("aq").value.trim().toLowerCase(),on=new Set(S.set.apps||[]);
- const L=APPS.filter(a=>!q||a.name.toLowerCase().includes(q)).sort((a,b)=>(on.has(b.pkg)-on.has(a.pkg))||a.name.localeCompare(b.name,"ru"));
- $("apps").innerHTML=L.map(a=>'<div class="row">'+(a.icon?'<img class="app-i" alt="" src="data:image/png;base64,'+a.icon+'">':'<span class="app-i"></span>')+"<div>"+esc(a.name)+"<small>"+(on.has(a.pkg)?"Напрямую":"Через сервер")+'</small></div><button class="tg'+(on.has(a.pkg)?" on":"")+'" data-p="'+esc(a.pkg)+'" aria-label="Напрямую"></button></div>').join("")||'<p class="m">Ничего не найдено.</p>';
+let KNOWN=new Set();
+async function loadApps(){if(APPS){drawApps();return}$("apps").innerHTML='<p class="m">Загружаю список…</p>';const j=await call("apps");APPS=j.apps||[];KNOWN=new Set(j.known||[]);drawApps()}
+const appIco=a=>a.icon?'<img class="app-i" alt="" src="data:image/png;base64,'+a.icon+'">':'<span class="app-i"></span>';
+function drawKnown(){const off=new Set(S.set.poff||[]),K=APPS.filter(a=>KNOWN.has(a.pkg)).sort((a,b)=>a.name.localeCompare(b.name,"ru"));
+ $("kCard").hidden=!K.length;
+ $("kapps").innerHTML=K.map(a=>'<div class="row">'+appIco(a)+"<div>"+esc(a.name)+"<small>"+(off.has(a.pkg)?"По общим правилам":"Через сервер")+'</small></div><button class="tg'+(off.has(a.pkg)?"":" on")+'" data-p="'+esc(a.pkg)+'" aria-label="Через сервер"></button></div>').join("");
+ $("kapps").querySelectorAll(".tg").forEach(b=>b.onclick=async()=>{const s=new Set(S.set.poff||[]);if(s.has(b.dataset.p))s.delete(b.dataset.p);else s.add(b.dataset.p);const on=S.on;busy=on;draw();await api("set",{poff:Array.from(s)});busy=false;draw();drawApps()})}
+function drawApps(){if(!APPS)return;drawKnown();const q=$("aq").value.trim().toLowerCase(),on=new Set(S.set.apps||[]);
+ const L=APPS.filter(a=>!KNOWN.has(a.pkg)&&(!q||a.name.toLowerCase().includes(q))).sort((a,b)=>(on.has(b.pkg)-on.has(a.pkg))||a.name.localeCompare(b.name,"ru"));
+ $("apps").innerHTML=L.map(a=>'<div class="row">'+appIco(a)+"<div>"+esc(a.name)+"<small>"+(on.has(a.pkg)?"Напрямую":"Через сервер")+'</small></div><button class="tg'+(on.has(a.pkg)?" on":"")+'" data-p="'+esc(a.pkg)+'" aria-label="Напрямую"></button></div>').join("")||'<p class="m">Ничего не найдено.</p>';
  $("apps").querySelectorAll(".tg").forEach(b=>b.onclick=async()=>{const s=new Set(S.set.apps||[]);if(s.has(b.dataset.p))s.delete(b.dataset.p);else s.add(b.dataset.p);const on=S.on;busy=on;draw();await api("set",{apps:Array.from(s)});busy=false;draw();drawApps()})}
 // ---------- настройки ----------
-function drawSet(){if(!S)return;$("tgAuto").classList.toggle("on",!!S.set.auto);$("tgHw").classList.toggle("on",!!S.set.hwid);
+function drawSet(){if(!S)return;$("tgAuto").classList.toggle("on",!!S.set.auto);$("tgUpd").classList.toggle("on",S.set.autoupd!==false);$("tgHw").classList.toggle("on",!!S.set.hwid);
  $("rowPorts").style.display=AND()?"none":"";$("ports").textContent="SOCKS5 127.0.0.1:"+S.set.socks+" · HTTP 127.0.0.1:"+S.set.http;
- $("how").textContent=AND()?"Программа включает подключение Android: трафик телефона идёт через ядро Xray, а оно по правилам отправляет сайты через сервер или напрямую. Программы из «Маршруты» → «Программы» идут мимо сервера.":
+ $("how").textContent=AND()?"Программа включает подключение Android: трафик телефона идёт через ядро Xray, а оно по правилам отправляет сайты через сервер или напрямую. Отмеченные в «Маршруты» → «Программы напрямую» идут мимо сервера.":
   "«Прокси» включает прокси системы: браузеры и программы, которые берут эти настройки, идут через сервер. «TUN» заворачивает весь трафик компьютера, для него нужен пароль администратора. При выходе прежние настройки возвращаются.";
  $("ver").textContent="Версия "+S.ver+" · "+S.os;$("quitRow").style.display=AND()?"none":"";
  $("subs").innerHTML=S.subs.map(s=>{const t=[];if(s.total>0)t.push("трафик "+gb((s.upload||0)+(s.download||0))+" из "+gb(s.total)+" ГБ");if(s.expire>0)t.push("оплачено по "+new Date(s.expire*1000-1000).toLocaleDateString("ru-RU"));
@@ -298,6 +319,7 @@ function drawSet(){if(!S)return;$("tgAuto").classList.toggle("on",!!S.set.auto);
 function srvW(n){const m=n%100,k=n%10;return m>=11&&m<=14?"серверов":k==1?"сервер":k>=2&&k<=4?"сервера":"серверов"}
 function ago(ms){const m=Math.round((Date.now()-ms)/6e4);return m<1?"только что":m<60?m+" мин назад":m<1440?Math.round(m/60)+" ч назад":Math.round(m/1440)+" дн назад"}
 $("tgAuto").onclick=async()=>{await api("set",{auto:!S.set.auto});draw()};
+$("tgUpd").onclick=async()=>{const v=S.set.autoupd===false;await api("set",{autoupd:v});if(v)api("upd").then(draw);draw()};
 $("tgHw").onclick=async()=>{await api("set",{hwid:!S.set.hwid});draw()};
 async function loadLog(){const j=await call("log");$("log").textContent=(j.log||"Пусто").trim()}
 // ---------- добавить ----------

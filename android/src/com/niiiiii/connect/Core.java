@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.1.9";
+    public static final String VER = "1.1.10";
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
     // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
@@ -64,7 +64,7 @@ public final class Core {
         set = readObj("settings.json");
         try {
             if (!set.has("mode")) set.put("mode", "sub"); if (!set.has("hwid")) set.put("hwid", true); if (!set.has("auto")) set.put("auto", false);
-            if (!set.has("rules")) set.put("rules", new JSONObject().put("proxy", "").put("direct", "").put("block", "")); if (!set.has("apps")) set.put("apps", new JSONArray());
+            if (!set.has("rules")) set.put("rules", new JSONObject().put("proxy", "").put("direct", "").put("block", "")); if (!set.has("apps")) set.put("apps", new JSONArray()); if (!set.has("poff")) set.put("poff", new JSONArray()); if (!set.has("autoupd")) set.put("autoupd", true);
         } catch (JSONException ignored) { }
     }
 
@@ -80,6 +80,31 @@ public final class Core {
         catch (Exception e) { return false; }
     }
     /** строки «Свои правила» -> [домены, адреса] */
+    /** 11.12, 1.1.10: программы, которым в России нужен сервер. Их адреса идут через сервер всегда, кроме выключенных в «Программы» (set.poff).
+     *  Android не говорит ядру, какая программа открыла соединение, поэтому правило — по адресам самой программы. */
+    static final String[][] KNOWN = {
+        {"com.openai.chatgpt", "geosite:openai"}, {"com.openai.sora", "geosite:openai"},
+        {"com.anthropic.claude", "geosite:anthropic,domain:claude.ai,domain:claude.com"},
+        {"ai.perplexity.app.android", "domain:perplexity.ai,domain:pplx.ai,domain:perplexity.com"},
+        {"com.google.android.apps.bard", "geosite:category-ai-!cn,domain:gemini.google.com"},
+        {"com.google.android.apps.labs.language.tailwind", "geosite:category-ai-!cn,domain:notebooklm.google.com,domain:notebooklm.google"},
+        {"ai.x.grok", "domain:grok.com,domain:x.ai"}, {"com.microsoft.copilot", "geosite:category-ai-!cn,domain:copilot.microsoft.com"},
+        {"ai.character.app", "domain:character.ai"},
+        {"com.instagram.android", "geosite:instagram,geosite:meta"}, {"com.instagram.barcelona", "geosite:instagram,geosite:meta,domain:threads.net,domain:threads.com"},
+        {"com.facebook.katana", "geosite:facebook,geosite:meta"}, {"com.facebook.orca", "geosite:facebook,geosite:meta"},
+        {"com.whatsapp", "geosite:meta,domain:whatsapp.com,domain:whatsapp.net"}, {"com.whatsapp.w4b", "geosite:meta,domain:whatsapp.com,domain:whatsapp.net"},
+        {"com.twitter.android", "geosite:twitter"}, {"com.linkedin.android", "geosite:linkedin"},
+        {"org.thoughtcrime.securesms", "domain:signal.org,domain:whispersystems.org,domain:signal.art"}, {"com.viber.voip", "domain:viber.com"},
+        {"org.telegram.messenger", "geosite:telegram"}, {"org.telegram.messenger.web", "geosite:telegram"}, {"org.thunderdog.challegram", "geosite:telegram"},
+        {"com.discord", "geosite:discord"}, {"com.snapchat.android", "domain:snapchat.com,domain:sc-cdn.net,domain:snap-dev.net,domain:snapkit.com"},
+        {"com.spotify.music", "geosite:spotify"}, {"com.netflix.mediaclient", "geosite:netflix"},
+        {"com.google.android.youtube", "geosite:youtube"}, {"com.google.android.apps.youtube.music", "geosite:youtube"},
+        {"com.patreon.android", "domain:patreon.com,domain:patreonusercontent.com"}, {"com.soundcloud.android", "domain:soundcloud.com,domain:sndcdn.com"},
+        {"notion.id", "geosite:notion"}, {"com.canva.editor", "geosite:canva"},
+        {"com.roblox.client", "domain:roblox.com,domain:rbxcdn.com,domain:rbx.com"}, {"com.figma.mirror", "domain:figma.com"},
+    };
+    static boolean known(String pkg) { for (String[] k : KNOWN) if (k[0].equals(pkg)) return true; return false; }
+
     static JSONArray[] splitRules(String text) {
         JSONArray dom = new JSONArray(), ip = new JSONArray(); int n = 0;
         for (String x : String.valueOf(text).split("\n")) {
@@ -434,6 +459,10 @@ public final class Core {
             JSONArray[] di = splitRules(my != null ? my.optString(k[0]) : "");
             if (di[0].length() > 0) all.put(rule(k[1], di[0], null)); if (di[1].length() > 0) all.put(rule(k[1], null, di[1]));
         }
+        java.util.Set<String> off = new java.util.HashSet<>(), seen = new java.util.HashSet<>(); JSONArray po = set.optJSONArray("poff"), kd = new JSONArray();
+        for (int i = 0; po != null && i < po.length(); i++) off.add(po.optString(i));
+        for (String[] k : KNOWN) if (!off.contains(k[0])) for (String d : k[1].split(",")) if (seen.add(d)) kd.put(d);
+        if (kd.length() > 0) all.put(rule(proxy, kd, null));
         for (int i = 0; i < body.length(); i++) all.put(body.get(i));
         rt.put("rules", all);
         if (!rt.has("domainStrategy")) rt.put("domainStrategy", prof != null && !prof.optString("DomainStrategy").isEmpty() ? prof.optString("DomainStrategy") : "IPIfNonMatch");

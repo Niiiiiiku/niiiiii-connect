@@ -811,6 +811,8 @@
                   <Border Style="{StaticResource Sep}"/>
                   <CheckBox x:Name="OptStart" Style="{StaticResource Switch}" Content="Запускать вместе с Windows" Tag="Программа откроется свёрнутой в значок у часов."/>
                   <Border Style="{StaticResource Sep}"/>
+                  <CheckBox x:Name="OptUpd" Style="{StaticResource Switch}" Content="Обновляться автоматически" Tag="Новая версия скачивается с GitHub, проверяется и ставится, когда вы не подключены или не пользуетесь компьютером."/>
+                  <Border Style="{StaticResource Sep}"/>
                   <CheckBox x:Name="OptTray" Style="{StaticResource Switch}" Content="Сворачивать в значок у часов" Tag="Кнопка «Свернуть» прячет окно. Крестик отключает и закрывает программу."/>
                 </StackPanel>
               </Border>

@@ -29,7 +29,8 @@ static class Setup
         try
         {
             if (a.Contains("/uninstall")) return Uninstall(quiet);
-            return Install(quiet);
+            // 1.1.10: автообновление из программы — /quiet /run [/hidden] [/connect]: после установки запустить её снова
+            return Install(quiet, a.Contains("/run") ? (a.Contains("/hidden") ? "--autostart " : "") + (a.Contains("/connect") ? "--connect" : "") : null);
         }
         catch (Exception e) { if (!quiet) Msg("Не получилось: " + e.Message, MessageBoxIcon.Error); return 1; }
     }
@@ -42,13 +43,13 @@ static class Setup
         {
             var ps = Process.GetProcessesByName("NiiiiiiConnect").Where(p => { try { return p.MainModule.FileName.StartsWith(Dir, StringComparison.OrdinalIgnoreCase); } catch { return true; } }).ToList();
             if (ps.Count == 0) return true;
-            if (quiet) { foreach (var p in ps) try { p.Kill(); p.WaitForExit(5000); } catch { } continue; }
+            if (quiet) { foreach (var p in ps) try { if (!p.WaitForExit(k == 0 ? 15000 : 0)) { p.Kill(); p.WaitForExit(5000); } } catch { } continue; }   // сначала даём закрыться самой (вернёт настройки сети)
             if (MessageBox.Show("Niiiiii Connect запущена. Закройте её (значок у часов → Выход) и нажмите «ОК».", Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return false;
         }
         return Process.GetProcessesByName("NiiiiiiConnect").Length == 0;
     }
 
-    static int Install(bool quiet)
+    static int Install(bool quiet, string run)
     {
         var ver = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
         bool upd = File.Exists(Path.Combine(Dir, Exe));
@@ -79,7 +80,7 @@ static class Setup
             k.SetValue("NoModify", 1); k.SetValue("NoRepair", 1);
             k.SetValue("EstimatedSize", (int)(new DirectoryInfo(Dir).GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) / 1024));
         }
-        if (!quiet) Process.Start(new ProcessStartInfo(app) { WorkingDirectory = Dir });
+        if (!quiet || run != null) Process.Start(new ProcessStartInfo(app, (run ?? "").Trim()) { WorkingDirectory = Dir });
         return 0;
     }
 
