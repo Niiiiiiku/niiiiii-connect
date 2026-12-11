@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.1.10";
+    public static final String VER = "1.1.11";
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
     // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
@@ -503,37 +503,53 @@ public final class Core {
         try (Socket s = new Socket()) { long a = System.nanoTime(); s.connect(new InetSocketAddress(host, port), 2500); return (int) ((System.nanoTime() - a) / 1000000); }
         catch (Exception e) { return null; }
     }
-    /** страна выхода через SOCKS ядра (само приложение идёт мимо VPN) */
-    public JSONObject check(boolean on) throws Exception {
-        long a = System.nanoTime(); String t;
-        if (!on) {
-            HttpURLConnection q = (HttpURLConnection) new URL("https://" + TRACE_HOST + "/cdn-cgi/trace").openConnection(Proxy.NO_PROXY);
-            q.setConnectTimeout(10000); q.setReadTimeout(10000);
-            try (InputStream in = q.getInputStream()) { t = new String(readAll(in), StandardCharsets.UTF_8); }
-        } else t = viaSocks();
-        Matcher m = Pattern.compile("loc=(\\w+)").matcher(t);
-        return new JSONObject().put("loc", m.find() ? m.group(1) : "?").put("ms", (System.nanoTime() - a) / 1000000);
-    }
+    /** страна выхода через SOCKS ядра (само приложение идёт мимо VPN).
+     *  Два адреса: заблокированный сайт (идёт через выход) и обычный (на входе может уйти напрямую из России) */
+    static final String[] BLOCKED_HOSTS = {"chatgpt.com", "x.com"};
     static final String TRACE_HOST = "www.cloudflare.com";
+    public JSONObject check(boolean on) throws Exception {
+        if (!on) {
+            long a = System.nanoTime();
+            HttpURLConnection q = (HttpURLConnection) new URL("https://" + TRACE_HOST + "/cdn-cgi/trace").openConnection(Proxy.NO_PROXY);
+            q.setConnectTimeout(10000); q.setReadTimeout(10000); String t;
+            try (InputStream in = q.getInputStream()) { t = new String(readAll(in), StandardCharsets.UTF_8); }
+            return new JSONObject().put("loc", loc(t)).put("ms", (System.nanoTime() - a) / 1000000);
+        }
+        String bl = null; long ms = -1;
+        for (String h : BLOCKED_HOSTS) {
+            try { long a = System.nanoTime(); String t = viaSocks(h); ms = (System.nanoTime() - a) / 1000000; bl = loc(t); break; }
+            catch (Exception ignored) { }
+        }
+        String rest = null; long ms2 = -1;
+        try { long a = System.nanoTime(); rest = loc(viaSocks(TRACE_HOST)); ms2 = (System.nanoTime() - a) / 1000000; } catch (Exception ignored) { }
+        if (bl == null && rest == null) throw new Exception("нет ответа");
+        JSONObject o = new JSONObject();
+        if (bl != null) o.put("loc", bl).put("ms", ms); else o.put("loc", rest).put("ms", ms2).put("blocked", "none");
+        if (bl != null && rest != null) o.put("rest", rest);
+        return o;
+    }
+    static String loc(String t) { Matcher m = Pattern.compile("loc=(\\w+)").matcher(t); return m.find() ? m.group(1) : "?"; }
     /** SOCKS5 с логином и паролем (в Java нет надёжного способа передать пароль SOCKS), потом TLS с проверкой имени */
-    static String viaSocks() throws Exception {
+    static String viaSocks(String host) throws Exception {
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress("127.0.0.1", SOCKS), 5000); s.setSoTimeout(10000);
             OutputStream o = s.getOutputStream(); DataInputStream i = new DataInputStream(s.getInputStream()); byte[] r = new byte[2];
             o.write(new byte[]{5, 1, 2}); i.readFully(r); if (r[0] != 5 || r[1] != 2) throw new Exception("SOCKS: нет входа по паролю");
-            byte[] u = SU.getBytes(StandardCharsets.UTF_8), p = SP.getBytes(StandardCharsets.UTF_8), h = TRACE_HOST.getBytes(StandardCharsets.UTF_8);
+            byte[] u = SU.getBytes(StandardCharsets.UTF_8), p = SP.getBytes(StandardCharsets.UTF_8), h = host.getBytes(StandardCharsets.UTF_8);
             ByteArrayOutputStream b = new ByteArrayOutputStream();
             b.write(1); b.write(u.length); b.write(u); b.write(p.length); b.write(p); o.write(b.toByteArray());
             i.readFully(r); if (r[1] != 0) throw new Exception("SOCKS: пароль не принят");
             b.reset(); b.write(new byte[]{5, 1, 0, 3}); b.write(h.length); b.write(h); b.write(443 >> 8); b.write(443 & 255); o.write(b.toByteArray());
             byte[] rep = new byte[4]; i.readFully(rep); if (rep[1] != 0) throw new Exception("SOCKS: сервер не ответил (" + rep[1] + ")");
             i.readFully(new byte[(rep[3] == 1 ? 4 : rep[3] == 4 ? 16 : i.readUnsignedByte()) + 2]);
-            try (SSLSocket ss = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(s, TRACE_HOST, 443, true)) {
+            try (SSLSocket ss = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(s, host, 443, true)) {
                 SSLParameters sp = ss.getSSLParameters(); sp.setEndpointIdentificationAlgorithm("HTTPS"); ss.setSSLParameters(sp);
                 ss.startHandshake();
-                if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(TRACE_HOST, ss.getSession())) throw new Exception("TLS: чужой сертификат");
-                ss.getOutputStream().write(("GET /cdn-cgi/trace HTTP/1.1\r\nHost: " + TRACE_HOST + "\r\nUser-Agent: NiiiiiiConnect/" + VER + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-                return new String(readAll(ss.getInputStream()), StandardCharsets.UTF_8);
+                if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ss.getSession())) throw new Exception("TLS: чужой сертификат");
+                ss.getOutputStream().write(("GET /cdn-cgi/trace HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: NiiiiiiConnect/" + VER + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                String t = new String(readAll(ss.getInputStream()), StandardCharsets.UTF_8);
+                if (!t.startsWith("HTTP/1.1 200") && !t.startsWith("HTTP/1.0 200")) throw new Exception("ответ не 200");
+                return t;
             }
         }
     }

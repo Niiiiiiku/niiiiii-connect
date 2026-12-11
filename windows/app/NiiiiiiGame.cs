@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.10.0")]
+[assembly: AssemblyVersion("1.1.11.0")]
 
 namespace NiiiiiiGame
 {
@@ -442,7 +442,7 @@ namespace NiiiiiiGame
         readonly string[] Args;
         Process xr; bool on, busy, closing, loading, shot, look; DateTime since; long total, tick; string exitInfo = "—";
         Grid PowerBtn, TitleBar, StatsBox, Sheet; Ellipse PowerGlow, PowerBg; Path PowerIcon;
-        TextBlock StatusText, SubText, SpDown, SpUp, SpTotal, ExitText, IncyText;
+        TextBlock StatusText, SubText, SpDown, SpUp, SpTotal, ExitText, IncyText, ExitSubPre, ExitSubText; StackPanel ExitSub;
         Border IncyBanner, QuickEmpty, SheetPanel; ListBox LinesList, QuickList; CheckBox OptAuto, OptStart; bool dcWant; TextBox LogBox, SearchBox;
         FrameworkElement PageMain, PageLines, PageSubs, PageLists, PageSet, SetGenPane, SetNetPane, LogPane, CurPage;
         RadioButton SetGenTab, SetNetTab, SetLogTab;
@@ -483,7 +483,7 @@ namespace NiiiiiiGame
             SheetMove = F<TranslateTransform>("SheetMove");
             PowerSpin = F<Ellipse>("PowerSpin"); SpinRot = F<RotateTransform>("SpinRot"); PowerScale = F<ScaleTransform>("PowerScale");
             ChipModeText = F<TextBlock>("ChipModeText");
-            ExitFlag = F<Image>("ExitFlag");
+            ExitFlag = F<Image>("ExitFlag"); ExitSub = F<StackPanel>("ExitSub"); ExitSubPre = F<TextBlock>("ExitSubPre"); ExitSubText = F<TextBlock>("ExitSubText");
             ChartFill = F<Path>("ChartFill"); ChartDown = F<Path>("ChartDown"); ChartUp = F<Path>("ChartUp"); Chart = F<Grid>("Chart"); OptTray = F<CheckBox>("OptTray");
             CurPage = PageMain;
 
@@ -1335,33 +1335,56 @@ namespace NiiiiiiGame
         }
 
         // ---------- проверка и скорость ----------
+        // заблокированный сайт идёт через выход, обычный на входе может уйти напрямую из России: проверяем оба,
+        // если страны разные — показываем обе
+        static readonly string[] BlockedHosts = { "chatgpt.com", "x.com" };
+        string[] Trace(string host, bool via, int hp, int tries)
+        {
+            try
+            {
+                // несколько запросов по одному соединению: первый с установкой соединения и TLS, дальше чистая задержка; берём лучший
+                string body = null; long best = -1;
+                for (int i = 0; i < tries; i++)
+                {
+                    var q = (HttpWebRequest)WebRequest.Create("https://" + host + "/cdn-cgi/trace");
+                    q.Proxy = via ? new WebProxy("127.0.0.1", hp) : null; q.Timeout = 12000; q.UserAgent = "curl/8"; q.KeepAlive = true;
+                    var sw = Stopwatch.StartNew();
+                    using (var resp = q.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) body = rd.ReadToEnd();
+                    if (best < 0 || sw.ElapsedMilliseconds < best) best = sw.ElapsedMilliseconds;
+                }
+                var m = Regex.Match(body, @"loc=(\w+)");
+                return new[] { m.Success ? m.Groups[1].Value : "?", best.ToString() };
+            }
+            catch (Exception e) { Note("проверка IP (" + host + "): " + e.Message); return null; }
+        }
         async void Check()
         {
-            CheckBtn.IsEnabled = false; ExitText.Text = "Проверяю…";
+            CheckBtn.IsEnabled = false; ExitText.Text = "Проверяю…"; ExitSub.Visibility = Visibility.Collapsed;
             bool via = on; int hp = curHttp;
-            string r = await Task.Run(() =>
+            var res = await Task.Run(() =>
             {
-                try
-                {
-                    // два запроса подряд по одному соединению: первый с установкой соединения и TLS (раньше его время и показывали — 600 мс),
-                    // второй — уже чистая задержка до сайта через сервер; показываем лучший
-                    string body = null; long best = -1;
-                    for (int i = 0; i < 2; i++)
-                    {
-                        var q = (HttpWebRequest)WebRequest.Create("https://www.cloudflare.com/cdn-cgi/trace");
-                        q.Proxy = via ? new WebProxy("127.0.0.1", hp) : null; q.Timeout = 12000; q.UserAgent = "curl/8"; q.KeepAlive = true;
-                        var sw = Stopwatch.StartNew();
-                        using (var resp = q.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) body = rd.ReadToEnd();
-                        if (best < 0 || sw.ElapsedMilliseconds < best) best = sw.ElapsedMilliseconds;
-                    }
-                    var m = Regex.Match(body, @"loc=(\w+)"); var loc = m.Success ? m.Groups[1].Value : "?";
-                    return loc + "|" + Country(loc) + " · " + best + " мс";
-                }
-                catch (Exception e) { Note("проверка IP: " + e.Message); return "Нет ответа"; }
+                string[] bl = null;
+                if (via) foreach (var h in BlockedHosts) { bl = Trace(h, true, hp, 2); if (bl != null) break; }
+                var rest = Trace("www.cloudflare.com", via, hp, bl == null ? 2 : 1);
+                return new[] { bl, rest };
             });
-            var parts = r.Split(new[] { '|' }, 2);
-            if (parts.Length == 2) { ExitFlag.Source = Ui.Flag(parts[0]); ExitFlag.Visibility = Visibility.Visible; r = parts[1]; } else ExitFlag.Visibility = Visibility.Collapsed;
-            exitInfo = r; ExitText.Text = r; CheckBtn.IsEnabled = true; TrayText();
+            string[] b = res[0], r = res[1], main = b ?? r; string sub = null, subLoc = null;
+            if (b != null && r != null && r[0] != b[0]) { sub = "Остальное:"; subLoc = r[0]; }
+            else if (b == null && r != null && via) sub = "Заблокированное: нет ответа";
+            if (main == null) { ExitFlag.Visibility = Visibility.Collapsed; exitInfo = "Нет ответа"; }
+            else
+            {
+                if (main[0] != "?") { ExitFlag.Source = Ui.Flag(main[0]); ExitFlag.Visibility = Visibility.Visible; } else ExitFlag.Visibility = Visibility.Collapsed;
+                exitInfo = Country(main[0]) + " · " + main[1] + " мс";
+            }
+            ExitText.Text = exitInfo;
+            if (sub != null)
+            {
+                ExitSubPre.Text = sub;
+                ExitSubText.Text = subLoc != null ? " " + Country(subLoc) : "";
+                ExitSub.Visibility = Visibility.Visible;
+            }
+            CheckBtn.IsEnabled = true; TrayText();
         }
         // самопроверка после включения: три адреса через свой прокси; итог — в журнал и в окно
         async void SelfTest()
@@ -1382,7 +1405,7 @@ namespace NiiiiiiGame
             var res = await Task.Run(() => urls.Select(u => { string r = null; for (int i = 0; i < 3; i++) { r = one(u); if (!r.Contains("ОШИБКА")) break; Thread.Sleep(1500); } return r; }).ToList());
             foreach (var r in res) Note("проверка: " + r);
             int bad = res.Count(r => r.Contains("ОШИБКА"));
-            if (bad > 0 && on) { ExitText.Text = "Нет связи"; ExitFlag.Visibility = Visibility.Collapsed; Toast("Нет связи через сервер", "Подробности в журнале"); Toast2("Нет связи через сервер. Попробуйте другой.", true); }
+            if (bad > 0 && on) { ExitText.Text = "Нет связи"; ExitFlag.Visibility = Visibility.Collapsed; ExitSub.Visibility = Visibility.Collapsed; Toast("Нет связи через сервер", "Подробности в журнале"); Toast2("Нет связи через сервер. Попробуйте другой.", true); }
             else Check();
         }
         static string Country(string c, bool lower) { var r = Country(c); return lower ? r : r; }
@@ -2302,6 +2325,7 @@ namespace NiiiiiiGame
                 discordOn = true; on = true; since = DateTime.Now.AddSeconds(-754); SetOn(); SubText.Text = "00:12:34 · " + (Selected() != null ? Selected().Name : "");
                 var rnd = new Random(7); for (int k = 0; k < 60; k++) Push(1.2e6 + 1.6e6 * Math.Abs(Math.Sin(k / 6.0)) + rnd.NextDouble() * 6e5, 6e4 + rnd.NextDouble() * 1.2e5);
                 ExitFlag.Source = Ui.Flag("PL"); ExitFlag.Visibility = Visibility.Visible; SpDown.Text = "24.6 Мбит/с"; SpUp.Text = "1.2 Мбит/с"; SpTotal.Text = "312 МБ"; ExitText.Text = "Польша · 184 мс";
+                if (Array.IndexOf(Args, "--split") >= 0) { ExitSubPre.Text = "Остальное:"; ExitSubText.Text = " Россия"; ExitSub.Visibility = Visibility.Visible; }
             }
             else { ExitText.Text = "Россия · 42 мс"; ExitFlag.Source = Ui.Flag("RU"); ExitFlag.Visibility = Visibility.Visible; }
             if (Array.IndexOf(Args, "--tunon") >= 0) { OptTun.IsChecked = true; TunPillUpd(); }

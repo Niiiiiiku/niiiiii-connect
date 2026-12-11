@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.10"
+VER = "1.1.11"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -667,13 +667,19 @@ class H(BaseHTTPRequestHandler):
             except OSError: lg = ""
             return s.send(200, {"log": lg})
         elif p == "/api/check":
-            try:
-                pr = urllib.request.ProxyHandler({"https": f"http://127.0.0.1:{ST.set['http']}"}) if CORE.on and not ST.set.get("tun") else urllib.request.ProxyHandler({})
-                t0 = time.perf_counter()
-                with urllib.request.build_opener(pr).open("https://www.cloudflare.com/cdn-cgi/trace", timeout=10) as r: tr = r.read().decode()
-                ms = int((time.perf_counter() - t0) * 1000); loc = re.search(r"loc=(\w+)", tr)
-                return s.send(200, {**state(), "check": {"loc": loc[1] if loc else "?", "ms": ms}})
-            except Exception as e: err = "проверка не прошла: " + str(getattr(e, "reason", e))
+            # заблокированный сайт идёт через выход, обычный на входе может уйти напрямую из России: проверяем оба
+            pr = urllib.request.ProxyHandler({"https": f"http://127.0.0.1:{ST.set['http']}"}) if CORE.on and not ST.set.get("tun") else urllib.request.ProxyHandler({})
+            def trace(host):
+                try:
+                    t0 = time.perf_counter()
+                    with urllib.request.build_opener(pr).open(f"https://{host}/cdn-cgi/trace", timeout=10) as r: tr = r.read().decode()
+                    loc = re.search(r"loc=(\w+)", tr); return (loc[1] if loc else "?"), int((time.perf_counter() - t0) * 1000)
+                except Exception: return None
+            rest = trace("www.cloudflare.com")
+            bl = (trace("chatgpt.com") or trace("x.com")) if CORE.on else None
+            if bl: return s.send(200, {**state(), "check": {"loc": bl[0], "ms": bl[1], **({"rest": rest[0]} if rest else {})}})
+            if rest: return s.send(200, {**state(), "check": {"loc": rest[0], "ms": rest[1], **({"blocked": "none"} if CORE.on else {})}})
+            err = "проверка не прошла: нет ответа"
         elif p == "/api/restart":
             # перезапуск в новую версию: тот же порт и ключ, окно просто перезагрузится
             was = CORE.on; CORE.disconnect(); s.send(200, {"ok": True})

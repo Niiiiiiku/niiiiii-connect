@@ -582,10 +582,16 @@
                 <Button x:Name="SegTun" Style="{StaticResource SegB}" ToolTip="TUN: весь трафик компьютера, любые программы и игры. Нужны права администратора"><TextBlock Text="TUN" VerticalAlignment="Center"/></Button>
               </StackPanel>
             </Border>
-            <Button x:Name="CheckBtn" Style="{StaticResource Pill}" Margin="3,0" ToolTip="Страна выхода в интернет и задержка до неё. Нажмите, чтобы проверить">
+            <Button x:Name="CheckBtn" Style="{StaticResource Pill}" Margin="3,0" ToolTip="Страна выхода в интернет и задержка до неё. Если заблокированные сайты и остальные идут через разные страны, вторая строка — для остальных. Нажмите, чтобы проверить">
               <StackPanel Orientation="Horizontal">
                 <Image x:Name="ExitFlag" Width="18" Height="12" Stretch="Fill" VerticalAlignment="Center" Margin="0,0,7,0" Visibility="Collapsed"/>
-                <TextBlock x:Name="ExitText" Text="Проверить IP" VerticalAlignment="Center"/>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="ExitText" Text="Проверить IP" VerticalAlignment="Center"/>
+                  <StackPanel x:Name="ExitSub" Orientation="Horizontal" Margin="0,1,0,-2" Visibility="Collapsed">
+                    <TextBlock x:Name="ExitSubPre" Foreground="#9F99B0" FontSize="10.5" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="ExitSubText" Foreground="#9F99B0" FontSize="10.5" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </StackPanel>
               </StackPanel>
             </Button>
           </WrapPanel>
