@@ -459,6 +459,14 @@
       <Border x:Name="IncyBanner" Visibility="Collapsed" Margin="16,0,16,8" Padding="14,10" CornerRadius="12" Background="#2EEF5B5B" BorderBrush="#66EF5B5B" BorderThickness="1">
         <TextBlock x:Name="IncyText" TextWrapping="Wrap" LineHeight="18" FontSize="12.5"/>
       </Border>
+      <!-- 11.12: запущено другое похожее приложение (Happ, v2rayN, WireGuard…): два сразу мешают друг другу -->
+      <Border x:Name="OtherBanner" Visibility="Collapsed" Margin="16,0,16,8" Padding="14,8,8,8" CornerRadius="12" Background="#24E8A33D" BorderBrush="#66E8A33D" BorderThickness="1">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="OtherText" TextWrapping="Wrap" LineHeight="18" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+          <Button x:Name="OtherClose" Grid.Column="1" Style="{StaticResource Ico}" Content="&#xE711;" ToolTip="Скрыть" VerticalAlignment="Center"/>
+        </Grid>
+      </Border>
       <!-- программы, открытые до подключения: им нужен перезапуск, чтобы пойти через сервер -->
       <Border x:Name="RestartBanner" Visibility="Collapsed" Margin="16,0,16,8" Padding="14,8,8,8" CornerRadius="12" Background="#228B7CF6" BorderBrush="#558B7CF6" BorderThickness="1">
         <Grid>

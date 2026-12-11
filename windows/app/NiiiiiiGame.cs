@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.3.0")]
+[assembly: AssemblyVersion("1.1.4.0")]
 
 namespace NiiiiiiGame
 {
@@ -546,6 +546,7 @@ namespace NiiiiiiGame
             OptEnvProxy.Click += (s, e) => SetEnvProxy(OptEnvProxy.IsChecked == true);
             F<Button>("RestartBtn").Click += (s, e) => RestartStale();
             F<Button>("RestartClose").Click += (s, e) => { staleOff = true; F<Border>("RestartBanner").Visibility = Visibility.Collapsed; };
+            F<Button>("OtherClose").Click += (s, e) => { otherHidden = otherKey; F<Border>("OtherBanner").Visibility = Visibility.Collapsed; };
             OptGames.Click += (s, e) => { S["games"] = OptGames.IsChecked == true; SaveSettings(); Note("игры напрямую: " + (OptGames.IsChecked == true ? "вкл" : "выкл")); ApplySoon(); };
             AppsList.ItemsSource = Apps;
             F<Button>("AppAddBtn").Click += (s, e) => AppAddMenu(F<Button>("AppAddBtn"));
@@ -1033,12 +1034,56 @@ namespace NiiiiiiGame
         {
             try { return NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name == "tun_incy" && n.OperationalStatus == OperationalStatus.Up); } catch { return false; }
         }
+        // 11.12: другие похожие приложения. INCY знаем точно и отключаемся сами; остальных только предупреждаем:
+        // программа может висеть у часов выключенной, решает человек. Процесс — «запущено», свой туннель-адаптер — «включено»
+        static readonly string[][] OtherApps = {
+            new[] { "Happ", "Happ" }, new[] { "v2rayN", "v2rayN" }, new[] { "Hiddify", "Hiddify" }, new[] { "nekoray", "NekoRay" }, new[] { "Throne", "Throne" },
+            new[] { "clash-verge", "Clash Verge" }, new[] { "Clash Verge", "Clash Verge" }, new[] { "verge-mihomo", "Clash Verge" }, new[] { "Clash for Windows", "Clash for Windows" },
+            new[] { "FlClash", "FlClash" }, new[] { "clash-nyanpasu", "Clash Nyanpasu" }, new[] { "karing", "Karing" }, new[] { "sing-box", "sing-box" },
+            new[] { "AmneziaVPN", "Amnezia" }, new[] { "Outline", "Outline" }, new[] { "openvpn", "OpenVPN" }, new[] { "psiphon3", "Psiphon" }, new[] { "lantern", "Lantern" },
+            new[] { "ProtonVPN", "Proton" }, new[] { "ProtonVPN.Client", "Proton" }, new[] { "AdGuardVpn", "AdGuard" }, new[] { "Windscribe", "Windscribe" },
+            new[] { "NordVPN", "NordVPN" }, new[] { "ExpressVPN", "ExpressVPN" }, new[] { "Surfshark", "Surfshark" },
+        };
+        static readonly Regex TunSkip = new Regex(@"Niiiiii|tun_incy|Hyper-V|vEthernet|VirtualBox|VMware|Radmin|Hamachi|ZeroTier|Tailscale|Bluetooth|Miniport|Loopback|Teredo|6to4|ISATAP|IP-HTTPS", RegexOptions.IgnoreCase);
+        static readonly Regex TunLike = new Regex(@"WireGuard|Amnezia|OpenVPN|TAP-Windows|WARP|Proton|Nord|Windscribe|AdGuard|Surfshark|ExpressVPN|Hiddify|Happ|Clash|Mihomo|sing-?box|Outline|Psiphon|Lantern|Wintun|\bTUN\b|Tunnel", RegexOptions.IgnoreCase);
+        static string[] Others()      // [0] — что запущено (через запятую), [1] — "1", если включён чужой туннель
+        {
+            var names = new List<string>(); bool tun = false;
+            foreach (var x in OtherApps) try { if (!names.Contains(x[1]) && Process.GetProcessesByName(x[0]).Length > 0) names.Add(x[1]); } catch { }
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    string t = ni.Name + " " + ni.Description; if (TunSkip.IsMatch(t)) continue;
+                    var m = TunLike.Match(t); if (!m.Success) continue;
+                    tun = true; string v = m.Value.ToLowerInvariant();
+                    string nm = v == "warp" ? "Cloudflare WARP" : v == "tap-windows" ? "OpenVPN" : Regex.IsMatch(v, "wintun|tun|tunnel") ? ni.Name : names.FirstOrDefault(x => x.IndexOf(m.Value, StringComparison.OrdinalIgnoreCase) >= 0) ?? m.Value;
+                    if (!names.Contains(nm)) names.Add(nm);
+                }
+            }
+            catch { }
+            return new[] { string.Join(", ", names), tun ? "1" : "" };
+        }
+        string otherKey = "", otherHidden = "";
+        void ShowOthers(string[] o)
+        {
+            otherKey = o[0] + o[1]; var b = F<Border>("OtherBanner");
+            if (o[0] == "" || otherHidden == otherKey || incyNow) { b.Visibility = Visibility.Collapsed; return; }
+            bool many = o[0].Contains(",");
+            F<TextBlock>("OtherText").Text = o[1] == "1"
+                ? (many ? "Включены подключения в похожих приложениях: " : "Включено подключение в другом похожем приложении: ") + o[0] + ". Вместе они мешают друг другу — выключите " + (many ? "их" : "его") + ", чтобы всё работало как надо."
+                : (many ? "Запущены похожие приложения: " : "Запущено похожее приложение: ") + o[0] + ". Если в " + (many ? "них" : "нём") + " включено подключение, выключите его — вместе они мешают друг другу.";
+            if (b.Visibility != Visibility.Visible) Note("похожее приложение: " + o[0] + (o[1] == "1" ? " (свой туннель включён)" : ""));
+            b.Visibility = Visibility.Visible;
+        }
         // проверка INCY в фоне (перебор сетевых адаптеров долгий — не в окне)
         async Task Incy()
         {
             if (incyChecking) return; incyChecking = true;
-            var r = await Task.Run(() => { bool a = IncyRunning(); return new[] { a, a || IncyTun() }; });
-            incyChecking = false; incyApp = r[0]; incyNow = r[1];
+            string[] oth = null;
+            var r = await Task.Run(() => { bool a = IncyRunning(); oth = Others(); return new[] { a, a || IncyTun() }; });
+            incyChecking = false; incyApp = r[0]; incyNow = r[1]; ShowOthers(oth);
             bool app = incyApp, b = incyNow;
             IncyBanner.Visibility = b ? Visibility.Visible : Visibility.Collapsed;
             PowerBtn.LayoutTransform = b ? new ScaleTransform(.8, .8) : Transform.Identity; PowerBtn.Opacity = b ? .5 : 1;
@@ -1052,6 +1097,7 @@ namespace NiiiiiiGame
         {
             if (busy || on) return;
             await Incy(); if (incyNow) { Flash(); return; }
+            if (F<Border>("OtherBanner").Visibility == Visibility.Visible) FlashOther();
             var l = Selected(); if (l == null) { OpenSheet(null); return; }
             if (Tun)
             {
@@ -1456,6 +1502,7 @@ namespace NiiiiiiGame
             await Task.Delay(bad ? 6000 : 3200); if (n != snackN) return;
             b.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(300)));
         }
+        async void FlashOther() { var b = F<Border>("OtherBanner"); for (int i = 0; i < 3; i++) { b.Opacity = .4; await Task.Delay(120); b.Opacity = 1; await Task.Delay(120); } }
         async void Flash() { for (int i = 0; i < 3; i++) { IncyBanner.Opacity = .4; await Task.Delay(120); IncyBanner.Opacity = 1; await Task.Delay(120); } }
 
         // ---------- экраны ----------
@@ -2047,6 +2094,7 @@ namespace NiiiiiiGame
             else { ExitText.Text = "Россия · 42 мс"; ExitFlag.Source = Ui.Flag("RU"); ExitFlag.Visibility = Visibility.Visible; }
             if (Array.IndexOf(Args, "--tunon") >= 0) { OptTun.IsChecked = true; TunPillUpd(); }
             if (Array.IndexOf(Args, "--stale") >= 0) { F<TextBlock>("RestartText").Text = "Telegram, Python открыты до подключения и идут мимо сервера. Перезапустить?"; F<Border>("RestartBanner").Visibility = Visibility.Visible; }
+            if (Array.IndexOf(Args, "--other") >= 0) ShowOthers(new[] { "Happ, WireGuard", "1" });
             if (Array.IndexOf(Args, "--incy") >= 0) { IncyBanner.Visibility = Visibility.Visible; PowerBtn.LayoutTransform = new ScaleTransform(.8, .8); IncyText.Text = "Запущен INCY — он перехватывает трафик. Закройте его: значок INCY у часов → Выход."; }
             if (Array.IndexOf(Args, "--sheet") >= 0) OpenSheet(null);
             if (Array.IndexOf(Args, "--snack") >= 0) Toast2("Добавлено серверов: 3");
