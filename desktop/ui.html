@@ -148,7 +148,7 @@ function split(full){let code="",rest="";for(const ch of String(full)){const p=c
  return {name:rest||String(full),code,lock}}
 const brand=n=>String(n||"").replace(/^niiiiii/,"Niiiiii");
 function line(x){const sb=S.subs.find(s=>s.id==x.sub)||{},p=split(x.name);let hint,group;
- if(sb.ours){hint=p.code=="A"?"Самый быстрый · выход: Польша":p.name.includes("→")?"Через Москву · выход: "+country(p.code):"Выход: "+country(p.code);group=brand(sb.name||"Niiiiii VPS")+(p.lock?" · весь трафик через сервер":"")}
+ if(sb.ours){hint=p.code=="A"?"Самый быстрый · выход: Польша":p.name.includes("→")?"Через Москву · выход: "+country(p.code):"Выход: "+country(p.code);group=brand(sb.name||"Niiiiii VPS")}
  else{hint=(p.code.length==2&&CN[p.code]?CN[p.code]+" · ":"")+(x.kind||"");group=brand(sb.name||"Подписка")}
  return Object.assign({},x,p,{hint,group})}
 const R=(c,x,y,w,h)=>'<rect fill="'+c+'" x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'"/>';
@@ -206,12 +206,17 @@ function plan(){const el=$("plan"),x=(S.subs||[]).find(s=>(s.expire||0)>0||(s.to
  let t=p.join(" · ");t=t.charAt(0).toUpperCase()+t.slice(1);
  const url=/^https:\/\//.test(x.web||"")?x.web:/^https:\/\//.test(x.support||"")?x.support:"";
  el.className="banner"+(lv?" w"+lv:"");el.innerHTML="<div>"+esc(t)+(x.total>0?'<div class="bar"><i style="width:'+Math.max(f*100,.5).toFixed(1)+'%"></i></div>':"")+"</div>"+(url?'<a class="btn" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+act+"</a>":"");el.hidden=false}
-function lines(){return S.srvs.map(line)}
+// 11.12 (владелец): строгие копии своей подписки («🔒 Польша» рядом с «🇵🇱 Польша») не показываем — это то же, что режим «Весь трафик»
+function twin(x){const sb=S.subs.find(s=>s.id==x.sub)||{},p=split(x.name);if(!sb.ours||!p.lock)return null;return S.srvs.find(y=>y.sub==x.sub&&y.key!=x.key&&!split(y.name).lock&&split(y.name).name==p.name)||null}
+function lines(){return S.srvs.filter(x=>!twin(x)).map(line)}
+let migrating=false;
+async function migrate(){const x=S.srvs.find(y=>y.key==S.line),t=x&&twin(x);if(!t||migrating)return;migrating=true;
+ const on=S.on;busy=on;await api("select",{key:t.key});if(S.set.mode!="global")await api("set",{mode:"global"});busy=false;migrating=false;draw();toast("Строгие копии убраны из списка: выбран «"+split(t.name).name+"» и режим «Весь трафик»")}
 function srvHtml(x,sel){return '<div class="srv'+(sel&&x.key==sel.key?" sel":"")+'" data-k="'+esc(x.key)+'">'+flag(x.code)+"<div><b>"+esc(x.name)+"</b><small>"+esc(x.hint)+'</small></div><span class="ms '+pingCls(x.ping)+'">'+pingTxt(x)+"</span></div>"}
 function listHtml(ls,sel){let h="",g=null;for(const x of ls){if(x.group!==g){g=x.group;h+='<div class="grp">'+esc(g)+"</div>"}h+=srvHtml(x,sel)}return h}
 function bind(el){el.querySelectorAll(".srv").forEach(e=>e.onclick=()=>pick(e.dataset.k))}
 function cur(){const L=lines();return L.find(x=>x.key==S.line)||L[0]}
-function draw(){if(!S)return;plan();if(page=="pMain")head();
+function draw(){if(!S)return;migrate();plan();if(page=="pMain")head();
  if(lastOn!==null&&lastOn!==S.on&&!busy)check();lastOn=S.on;
  const pw=$("pw");pw.className="power"+(S.on?" on":"")+(busy?" busy":"");pw.setAttribute("aria-label",S.on?"Отключить":"Подключить");
  $("status").textContent=busy?(S.on?"Переключение…":"Подключение…"):S.on?"Подключено":"Отключено";

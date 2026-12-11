@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.7.0")]
+[assembly: AssemblyVersion("1.1.8.0")]
 
 namespace NiiiiiiGame
 {
@@ -628,7 +628,7 @@ namespace NiiiiiiGame
             {
                 var keep = Selected() != null ? Selected().Key : Str(S, "line");
                 Lines.Clear();
-                var order = St.Subs.Select(x => x.Id).ToList();
+                var order = St.Subs.Select(x => x.Id).ToList(); var hidden = new Dictionary<string, string>();
                 foreach (var sv in St.Srvs.OrderBy(x => order.IndexOf(x.Sub) < 0 ? 999 : order.IndexOf(x.Sub)))
                 {
                     var sub = St.Get(sv.Sub); bool ours = sub != null && OurSub(sub.Url);
@@ -640,7 +640,9 @@ namespace NiiiiiiGame
                     if (ours)
                     {
                         l.Hint = code == "A" ? "Самый быстрый · выход: Польша" : name.Contains("→") ? "Через Москву · выход: " + Country(code) : "Выход: " + Country(code);
-                        l.Group = (sub != null ? Brand(sub.Name) : "Niiiiii VPS") + (lk ? " · весь трафик через сервер" : "");   // своя группа у каждой подписки, даже нашей
+                        l.Group = sub != null ? Brand(sub.Name) : "Niiiiii VPS";   // своя группа у каждой подписки, даже нашей
+                        // 11.12 (владелец): строгие копии («🔒 Польша» рядом с «🇵🇱 Польша») не показываем — это то же, что режим «Весь трафик»
+                        if (lk && St.Srvs.Any(y => y.Sub == sv.Sub && y.Key != sv.Key && SplitTwin(y.Name) == name)) { hidden[sv.Key] = St.Srvs.First(y => y.Sub == sv.Sub && y.Key != sv.Key && SplitTwin(y.Name) == name).Key; continue; }
                     }
                     else
                     {
@@ -649,12 +651,20 @@ namespace NiiiiiiGame
                     }
                     Lines.Add(l);
                 }
+                // была выбрана скрытая строгая копия: берём обычную и режим «Весь трафик» — работает так же
+                if (keep != null && hidden.ContainsKey(keep))
+                {
+                    Note("строгая копия скрыта: выбираю обычную, режим «Весь трафик»"); keep = hidden[keep];
+                    if (Txt("mode", "sub") != "global") { S["mode"] = "global"; SaveSettings(); F<RadioButton>("ModeGlobal").IsChecked = true; ShowModeHint(); if (on) ApplySoon(); }
+                }
                 var sel = Lines.FirstOrDefault(x => x.Key == keep) ?? Lines.FirstOrDefault(x => x.Full == keep) ?? Lines.FirstOrDefault();
                 LinesList.SelectedItem = sel; Filter(); ShowLine(sel);
             }
             catch (Exception e) { Note("список серверов: " + e.Message); }
             finally { loading = false; }
         }
+        // имя обычной (не строгой) строки без флага — для поиска пары к строгой копии; у строгих — null
+        static string SplitTwin(string full) { string c; bool lk; var n = Regex.Replace(SplitName(full, out c, out lk), "^Строго:\\s*", ""); return lk ? null : n; }
         // «🇵🇱 Польша» → код PL; «🌐 Авто» → A; «🔒 …» — строгая линия
         static string SplitName(string full, out string code, out bool lk)
         {
