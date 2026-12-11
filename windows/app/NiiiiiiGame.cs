@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.2.0")]
+[assembly: AssemblyVersion("1.1.3.0")]
 
 namespace NiiiiiiGame
 {
@@ -1720,6 +1720,7 @@ namespace NiiiiiiGame
         {
             var o = new List<KeyValuePair<AppRule, List<Process>>>();
             if (!on || Tun) return o;
+            var via = PidsViaProxy(curHttp, curSocks);       // 11.12: уже ходит через прокси (Telegram берёт прокси Windows на ходу) — перезапуск не нужен
             foreach (var r in St.L.Apps)
             {
                 if (r.Mode != "proxy" || !System.IO.File.Exists(r.Path) || string.Equals(r.Path, Exe, StringComparison.OrdinalIgnoreCase)) continue;
@@ -1727,9 +1728,35 @@ namespace NiiiiiiGame
                 var ps = new List<Process>();
                 foreach (var p in Process.GetProcessesByName(System.IO.Path.GetFileNameWithoutExtension(r.Path)))
                     try { if (string.Equals(p.MainModule.FileName, r.Path, StringComparison.OrdinalIgnoreCase) && p.StartTime < proxyAt) ps.Add(p); } catch { }
+                if (ps.Any(p => via.Contains(p.Id))) continue;
                 if (ps.Count > 0) o.Add(new KeyValuePair<AppRule, List<Process>>(r, ps));
             }
             return o;
+        }
+        [DllImport("iphlpapi.dll")] static extern uint GetExtendedTcpTable(IntPtr t, ref int size, bool order, int af, int cls, uint res);
+        // процессы, у которых есть соединение с нашим прокси на 127.0.0.1 (таблица TCP с владельцами, IPv4)
+        static HashSet<int> PidsViaProxy(int http, int socks)
+        {
+            var r = new HashSet<int>(); int sz = 0;
+            try
+            {
+                GetExtendedTcpTable(IntPtr.Zero, ref sz, false, 2, 5, 0); if (sz <= 0) return r;
+                var buf = Marshal.AllocHGlobal(sz);
+                try
+                {
+                    if (GetExtendedTcpTable(buf, ref sz, false, 2, 5, 0) != 0) return r;
+                    int n = Marshal.ReadInt32(buf);
+                    for (int i = 0; i < n; i++)
+                    {   // MIB_TCPROW_OWNER_PID: state, local addr, local port, remote addr, remote port, pid — по 4 байта
+                        var row = IntPtr.Add(buf, 4 + i * 24);
+                        int port = (Marshal.ReadByte(row, 16) << 8) | Marshal.ReadByte(row, 17);
+                        if (Marshal.ReadInt32(row, 12) == 0x0100007F && (port == http || port == socks)) r.Add(Marshal.ReadInt32(row, 20));
+                    }
+                }
+                finally { Marshal.FreeHGlobal(buf); }
+            }
+            catch { }
+            return r;
         }
         bool ShowStale()
         {
@@ -1756,7 +1783,7 @@ namespace NiiiiiiGame
                 }
             }
             finally { btn.IsEnabled = true; }
-            if (left.Count > 0) Toast2("Не закрылась: " + string.Join(", ", left) + ". Закройте её сами и запустите из «Программ».", true);
+            if (left.Count > 0) Toast2("Не закрылась: " + string.Join(", ", left) + " — видимо, свернулась в значок у часов. Выйдите из неё через этот значок и запустите из «Программ».", true);
             ShowStale();
         }
         // запуск с переменными прокси (и --proxy-server для программ на Chromium/Electron): так через подключение идут и те, что не берут прокси Windows
