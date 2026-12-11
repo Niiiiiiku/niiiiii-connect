@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.1.11";
+    public static final String VER = "1.1.12";
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
     // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
@@ -203,7 +203,8 @@ public final class Core {
         String t = hdr(h, "profile-title"); if (!t.isEmpty()) s.put("name", t);
         String ui = hdr(h, "subscription-userinfo");
         for (String k : new String[]{"upload", "download", "total", "expire"}) { Matcher m = Pattern.compile(k + "\\s*=\\s*(\\d+)").matcher(ui); s.put(k, m.find() ? Long.parseLong(m.group(1)) : 0); }
-        s.put("web", hdr(h, "profile-web-page-url")); s.put("support", hdr(h, "support-url"));   // 11.12: кнопка «Продлить» на главном экране
+        s.put("web", hdr(h, "profile-web-page-url")); s.put("support", hdr(h, "support-url"));
+        String an = hdr(h, "announce"); s.put("announce", an.length() > 300 ? an.substring(0, 300) : an);   // 12.12: уведомление кабинета   // 11.12: кнопка «Продлить» на главном экране
         Matcher m = Pattern.compile("happ://routing/\\w+/([A-Za-z0-9+/=_-]+)").matcher(hdr(h, "routing"));
         if (m.find()) { try { s.put("routing", new JSONObject(new String(b64(m.group(1)), StandardCharsets.UTF_8))); } catch (Exception ignored) { } }
         synchronized (this) {

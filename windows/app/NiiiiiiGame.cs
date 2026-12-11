@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.11.0")]
+[assembly: AssemblyVersion("1.1.12.0")]
 
 namespace NiiiiiiGame
 {
@@ -569,7 +569,7 @@ namespace NiiiiiiGame
             ListText.TextChanged += (s, e) => { if (!loading) ListHint.Text = "Есть несохранённые изменения"; };
             LinesList.ItemsSource = Lines;
             LinesList.SelectionChanged += (s, e) => LineChanged();
-            var qv = new ListCollectionView(Lines); qv.GroupDescriptions.Add(new PropertyGroupDescription("Group")); QuickList.ItemsSource = qv;
+            qv = new ListCollectionView(Lines); qv.GroupDescriptions.Add(new PropertyGroupDescription("Group")); qv.CustomSort = new SelFirst(Selected, Lines); QuickList.ItemsSource = qv;
             QuickList.SelectionChanged += (s, e) => { if (!loading && QuickList.SelectedItem != null && LinesList.SelectedItem != QuickList.SelectedItem) LinesList.SelectedItem = QuickList.SelectedItem; };
             // выбор в полном списке возвращает на главный экран
             LinesList.PreviewMouseLeftButtonUp += async (s, e) =>
@@ -688,12 +688,30 @@ namespace NiiiiiiGame
             return rest == "" ? full : rest;
         }
         Line Selected() { return LinesList == null ? null : LinesList.SelectedItem as Line; }
+        ListCollectionView qv;
+        // 12.12 (владелец: «активный сервер остаётся снизу»): на главном выбранный сервер первым, его подписка — первой группой
+        sealed class SelFirst : System.Collections.IComparer
+        {
+            readonly Func<Line> sel; readonly IList<Line> all;
+            public SelFirst(Func<Line> sel, IList<Line> all) { this.sel = sel; this.all = all; }
+            public int Compare(object a, object b)
+            {
+                Line x = (Line)a, y = (Line)b, s = sel();
+                if (s != null)
+                {
+                    int gx = x.Group == s.Group ? 0 : 1, gy = y.Group == s.Group ? 0 : 1; if (gx != gy) return gx - gy;
+                    int fx = x == s ? 0 : 1, fy = y == s ? 0 : 1; if (fx != fy) return fx - fy;
+                }
+                return all.IndexOf(x).CompareTo(all.IndexOf(y));
+            }
+        }
         // на главном — все серверы по подпискам, с прокруткой; выбранный держим в поле зрения
         void ShowLine(Line l)
         {
             bool was = loading; loading = true;
             try
             {
+                if (qv != null && l != null && qv.Count > 0 && qv.GetItemAt(0) != l) qv.Refresh();   // 12.12: выбранный — первым
                 QuickList.SelectedItem = l; if (l != null) QuickList.ScrollIntoView(l);
                 QuickEmpty.Visibility = Lines.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
                 QuickList.Visibility = Lines.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -867,7 +885,8 @@ namespace NiiiiiiGame
         {
             Sub x = demo; var l = Selected();
             if (x == null && l != null) { var sv = St.Srvs.FirstOrDefault(y => y.Key == l.Key); if (sv != null) x = St.Get(sv.Sub); }
-            if (x == null || (x.Expire <= 0 && x.Total <= 0)) x = St.Subs.FirstOrDefault(y => y.Expire > 0 || y.Total > 0);
+            Func<Sub, bool> has = y => y.Expire > 0 || y.Total > 0 || !string.IsNullOrWhiteSpace(y.Announce);   // 12.12: и уведомление кабинета
+            if (x == null || !has(x)) x = St.Subs.FirstOrDefault(has);
             var b = F<Border>("PlanBanner");
             if (x == null) { b.Visibility = Visibility.Collapsed; return; }
             var ru = new System.Globalization.CultureInfo("ru-RU"); var parts = new List<string>(); int lvl = 0; string act = "Тариф";
@@ -893,16 +912,18 @@ namespace NiiiiiiGame
                 bar.Visibility = Visibility.Visible;
             }
             else bar.Visibility = Visibility.Collapsed;
-            if (parts.Count == 0) { b.Visibility = Visibility.Collapsed; return; }
-            var txt = string.Join(" · ", parts); txt = char.ToUpper(txt[0]) + txt.Substring(1);
-            F<TextBlock>("PlanText").Text = txt;
+            var an = (x.Announce ?? "").Trim(); if (an.Length > 300) an = an.Substring(0, 297) + "…";
+            if (parts.Count == 0 && an == "") { b.Visibility = Visibility.Collapsed; return; }
+            var txt = string.Join(" · ", parts); if (txt != "") txt = char.ToUpper(txt[0]) + txt.Substring(1);
+            F<TextBlock>("PlanText").Text = an != "" ? an : txt;   // 12.12: текст уведомления первым, тариф строкой ниже
+            var ps = F<TextBlock>("PlanSub"); ps.Text = an != "" ? txt : ""; ps.Visibility = ps.Text != "" ? Visibility.Visible : Visibility.Collapsed;
             b.Background = Ui.Br(lvl == 2 ? "#2EEF5B5B" : lvl == 1 ? "#24E8A33D" : "#12FFFFFF"); b.BorderBrush = Ui.Br(lvl == 2 ? "#66EF5B5B" : lvl == 1 ? "#66E8A33D" : "#24FFFFFF");
             planUrl = Regex.IsMatch(x.Web ?? "", "^https://") ? x.Web : Regex.IsMatch(x.Support ?? "", "^https://") ? x.Support : null;
             var pb = F<Button>("PlanBtn"); pb.Content = act; pb.Visibility = planUrl != null ? Visibility.Visible : Visibility.Collapsed;
             b.Visibility = Visibility.Visible;
             // напоминание в трее раз в день на уровень: окно часто свёрнуто
             var key = x.Id + "|" + lvl + "|" + DateTime.Now.ToString("yyyyMMdd");
-            if (lvl > 0 && !shot && demo == null && Tray != null && Str(S, "planWarn") != key)
+            if (lvl > 0 && txt != "" && !shot && demo == null && Tray != null && Str(S, "planWarn") != key)
             {
                 S["planWarn"] = key; SaveSettings();
                 Tray.ShowBalloonTip(8000, lvl == 2 ? "Подписка закончилась" : "Подписка скоро закончится", txt, lvl == 2 ? WF.ToolTipIcon.Warning : WF.ToolTipIcon.Info);
@@ -1806,6 +1827,16 @@ namespace NiiiiiiGame
         // Переносная (не в папке установщика) только сообщает о новой версии.
         const string Repo = "Niiiiiiku/niiiiii-connect"; string updSetup, updVer; bool updBusy; int updOff;
         static bool Installed { get { try { return string.Equals(System.IO.Path.GetDirectoryName(Exe), System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Niiiiii Connect"), StringComparison.OrdinalIgnoreCase); } catch { return false; } } }
+        const string SignMod = "86E85FAC01A6CDFEBABB21BD16E25C4FCC419FE9DFC025583C6DA22766981901AE04FD0F44496049D6100CE1861002ED4BA6F3E4EC0B91748EB4949E3510028258DC17121739252DCDE8EB074B272772A7216BECC2DAEBEF925F98652AC8D1ECA867D1F6E4B091FE90E3FE74980767E008E01A46CEE55446A9D16157BBF32AF34D7E7268A0D2089D98A4F7753ED461549CBFF738B903798594ADFEEDC4E4A0BDA8CE5B0FE41729944A2AA76AB0773335D48B07CAB7B9673056BB569148CD71D8A443412728C1C011FF31DD50F616580D046873848CAABF553DCDC1E1A4245C5BAD9C7D666FD032917B33ABDAD3926682A7C8E7F0282F25F50F91AE5BBD7266997A3C1AE91FF0303ABA70729EFE6B6B9DB00BC0E2CEEE15C2915742EDBD9B6C7BEEB983DB5157908874177A2632DEC6C83E43A35647D948922039E517B17B342A97BE19D2E5774DCB612A3443E4B4B951335F6DAADD2663A55322CA5DB1441E16F91E4302EBEBF58D03FCFAE4925C5104F1D70BC843351380E40CC328FB6D091F";      // открытый ключ подписи выпусков (apps/publish/release-sign.pub), RSA-3072, e=65537
+        static bool SignOk(byte[] data, byte[] sig)
+        {
+            try
+            {
+                var m = new byte[SignMod.Length / 2]; for (int i = 0; i < m.Length; i++) m[i] = Convert.ToByte(SignMod.Substring(i * 2, 2), 16);
+                using (var r = new RSACryptoServiceProvider()) { r.ImportParameters(new RSAParameters { Modulus = m, Exponent = new byte[] { 1, 0, 1 } }); return r.VerifyData(data, "SHA256", sig); }
+            }
+            catch { return false; }
+        }
         static string HttpGet(string u)
         {
             var q = (HttpWebRequest)WebRequest.Create(u); q.UserAgent = "NiiiiiiConnect"; q.Timeout = 20000;
@@ -1824,7 +1855,10 @@ namespace NiiiiiiGame
                     if (new Version(v) <= new Version(cur.Major, cur.Minor, cur.Build)) return null;
                     if (!inst) return new[] { v, "" };
                     string name = "NiiiiiiConnect-Setup-" + v + ".exe", bas = "https://github.com/" + Repo + "/releases/download/v" + v + "/";
-                    var want = Regex.Match(HttpGet(bas + "SHA256SUMS.txt"), "([0-9a-f]{64})\\s+\\*?" + Regex.Escape(name));
+                    byte[] sums, sig;          // 11.12, аудит 7.14: список сумм подписан ключом владельца (client/release-sign.pem); без подписи не ставим
+                    using (var w = new WebClient()) { w.Headers["User-Agent"] = "NiiiiiiConnect"; sums = w.DownloadData(bas + "SHA256SUMS.txt"); w.Headers["User-Agent"] = "NiiiiiiConnect"; sig = w.DownloadData(bas + "SHA256SUMS.txt.sig"); }
+                    if (!SignOk(sums, sig)) throw new Exception("подпись выпуска не совпала");
+                    var want = Regex.Match(Encoding.UTF8.GetString(sums), "([0-9a-f]{64})\\s+\\*?" + Regex.Escape(name));
                     if (!want.Success) throw new Exception("в выпуске нет контрольной суммы");
                     var f = System.IO.Path.Combine(System.IO.Path.GetTempPath(), name);
                     using (var w = new WebClient()) { w.Headers["User-Agent"] = "NiiiiiiConnect"; w.DownloadFile(bas + name, f); }
@@ -2331,8 +2365,8 @@ namespace NiiiiiiGame
             if (Array.IndexOf(Args, "--tunon") >= 0) { OptTun.IsChecked = true; TunPillUpd(); }
             if (Array.IndexOf(Args, "--stale") >= 0) { F<TextBlock>("RestartText").Text = "Telegram, Python открыты до подключения и идут мимо сервера. Перезапустить?"; F<Border>("RestartBanner").Visibility = Visibility.Visible; }
             if (Array.IndexOf(Args, "--other") >= 0) ShowOthers(new[] { "Happ, WireGuard", "1" });
-            int pi = Array.IndexOf(Args, "--plan");     // --plan 0|1|2: обычный, скоро конец, закончилось
-            if (pi >= 0) { int pl = int.Parse(Args[pi + 1]); var ex = DateTimeOffset.Now.Date.AddDays(pl == 0 ? 14 : pl == 1 ? 1 : -2); ShowPlan(new Sub { Id = "demo", Expire = new DateTimeOffset(ex).ToUnixTimeSeconds(), Total = 400L << 30, Down = (pl == 0 ? 120L : pl == 1 ? 345L : 400L) << 30, Web = "https://example.test/account?plan" }); }
+            int pi = Array.IndexOf(Args, "--plan");     // --plan 0|1|2: обычный, скоро конец, закончилось; --ann — с уведомлением кабинета
+            if (pi >= 0) { int pl = int.Parse(Args[pi + 1]); var ex = DateTimeOffset.Now.Date.AddDays(pl == 0 ? 14 : pl == 1 ? 1 : -2); ShowPlan(new Sub { Id = "demo", Expire = new DateTimeOffset(ex).ToUnixTimeSeconds(), Total = 400L << 30, Down = (pl == 0 ? 120L : pl == 1 ? 345L : 400L) << 30, Web = "https://example.test/account?plan", Announce = Array.IndexOf(Args, "--ann") >= 0 ? "Niiiiii VPS переходит на тарифы: у вас «3 устройства», оплачено до 29 декабря. Дальше оплата по тарифу: кабинет → «Тариф» или бот @example_bot" : null }); }
             if (Array.IndexOf(Args, "--incy") >= 0) { IncyBanner.Visibility = Visibility.Visible; PowerBtn.LayoutTransform = new ScaleTransform(.8, .8); IncyText.Text = "Запущен INCY — он перехватывает трафик. Закройте его: значок INCY у часов → Выход."; }
             if (Array.IndexOf(Args, "--sheet") >= 0) OpenSheet(null);
             if (Array.IndexOf(Args, "--snack") >= 0) Toast2("Добавлено серверов: 3");

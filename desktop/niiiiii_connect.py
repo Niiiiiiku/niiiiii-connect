@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.11"
+VER = "1.1.12"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -245,6 +245,7 @@ class Store:
             try: sb["routing"] = json.loads(b64(m[1]).decode())
             except ValueError: pass
         sb["web"] = h.get("profile-web-page-url") or ""; sb["support"] = h.get("support-url") or ""
+        sb["announce"] = hdr("announce")[:300]     # 12.12: уведомление кабинета (о тарифах); закрыли в кабинете — заголовка нет
         with s.lock: s.srvs = [x for x in s.srvs if x["sub"] != sb["id"]] + lst
         sb.update(count=len(lst), updated=now(), error=""); s.save(); return None
 
@@ -562,6 +563,18 @@ def vtuple(v): return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
 def installed(): return os.path.basename(APPDIR) == "app" and os.path.isdir(os.path.join(os.path.dirname(APPDIR), "bin"))
 
 
+SIGN_N = int("86E85FAC01A6CDFEBABB21BD16E25C4FCC419FE9DFC025583C6DA22766981901AE04FD0F44496049D6100CE1861002ED4BA6F3E4EC0B91748EB4949E3510028258DC17121739252DCDE8EB074B272772A7216BECC2DAEBEF925F98652AC8D1ECA867D1F6E4B091FE90E3FE74980767E008E01A46CEE55446A9D16157BBF32AF34D7E7268A0D2089D98A4F7753ED461549CBFF738B903798594ADFEEDC4E4A0BDA8CE5B0FE41729944A2AA76AB0773335D48B07CAB7B9673056BB569148CD71D8A443412728C1C011FF31DD50F616580D046873848CAABF553DCDC1E1A4245C5BAD9C7D666FD032917B33ABDAD3926682A7C8E7F0282F25F50F91AE5BBD7266997A3C1AE91FF0303ABA70729EFE6B6B9DB00BC0E2CEEE15C2915742EDBD9B6C7BEEB983DB5157908874177A2632DEC6C83E43A35647D948922039E517B17B342A97BE19D2E5774DCB612A3443E4B4B951335F6DAADD2663A55322CA5DB1441E16F91E4302EBEBF58D03FCFAE4925C5104F1D70BC843351380E40CC328FB6D091F", 16)      # открытый ключ подписи выпусков (apps/publish/release-sign.pub), RSA-3072, e=65537
+
+
+def sign_ok(data, sig):
+    """RSA PKCS#1 v1.5 + SHA-256, только стандартная библиотека: подпись списка сумм ключом владельца"""
+    k = (SIGN_N.bit_length() + 7) // 8
+    if len(sig) != k: return False
+    em = pow(int.from_bytes(sig, "big"), 65537, SIGN_N).to_bytes(k, "big")
+    di = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(data).digest()
+    return em == b"\x00\x01" + b"\xff" * (k - 3 - len(di)) + b"\x00" + di
+
+
 def upd_check():
     global UPD
     if not ST.set.get("autoupd", True) or UPD.get("ready"): return
@@ -574,7 +587,9 @@ def upd_check():
         v = v[1]
         if not installed(): UPD = {"ver": v, "ready": False}; log("есть версия", v); return
         name = f"NiiiiiiConnect-{v}-linux-macos.tar.gz"; base = f"https://github.com/{REPO}/releases/download/v{v}/"
-        want = re.search(r"([0-9a-f]{64})\s+\*?" + re.escape(name), get(base + "SHA256SUMS.txt").decode())
+        sums = get(base + "SHA256SUMS.txt")
+        if not sign_ok(sums, get(base + "SHA256SUMS.txt.sig")): raise ValueError("подпись выпуска не совпала")     # 11.12, аудит 7.14
+        want = re.search(r"([0-9a-f]{64})\s+\*?" + re.escape(name), sums.decode())
         if not want: raise ValueError("в выпуске нет контрольной суммы")
         data = get(base + name)
         if hashlib.sha256(data).hexdigest() != want[1]: raise ValueError("контрольная сумма не совпала")

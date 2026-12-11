@@ -18,6 +18,7 @@ h1{font-size:18px;font-weight:600;margin:0;flex:1;white-space:nowrap;overflow:hi
 .scroll{flex:1;min-height:0;overflow:auto;margin:0 -6px;padding:0 6px}
 .banner{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:9px 9px 9px 14px;border-radius:12px;background:#ffffff12;border:1px solid #ffffff24;font-size:13px;line-height:1.38;flex-shrink:0}.banner[hidden]{display:none}
 .banner>div{flex:1;min-width:0}.banner .bar{height:4px;border-radius:2px;background:#ffffff26;margin-top:6px;overflow:hidden}.banner .bar i{display:block;height:100%;border-radius:2px;background:var(--grad)}
+.banner .pt{display:block;color:var(--mut);font-size:12px;margin-top:3px}
 .banner.w1{background:#e8a33d24;border-color:#e8a33d66}.banner.w1 .bar i{background:#e8a33d}.banner.w2{background:#ef5b5b2e;border-color:#ef5b5b66}.banner.w2 .bar i{background:var(--bad)}
 .btn{flex-shrink:0;padding:8px 14px;border-radius:10px;background:#ffffff14;border:1px solid #ffffff1a;color:var(--fg);text-decoration:none;white-space:nowrap;cursor:pointer;font-weight:500}.btn:hover{background:#ffffff1f}
 .pri{background:var(--grad);border:0;color:#fff;font-weight:600;padding:10px 20px;border-radius:11px;cursor:pointer}.pri:disabled{opacity:.5}
@@ -199,7 +200,8 @@ window.NC_back=back;
 document.addEventListener("keydown",e=>{if(e.key=="Escape")back()});
 // ---------- главный экран ----------
 function gb(v){const d=v/1073741824;return d<10?String(Math.round(d*10)/10).replace(".",","):String(Math.round(d))}
-function plan(){const el=$("plan"),x=(S.subs||[]).find(s=>(s.expire||0)>0||(s.total||0)>0);if(!x){el.hidden=true;return}
+// 12.12: и уведомление кабинета (announce): его текст первым, тариф строкой ниже. Выбранная подписка важнее остальных
+function plan(){const el=$("plan"),has=s=>(s.expire||0)>0||(s.total||0)>0||!!(s.announce||"").trim(),c=cur(),sb=c&&(S.subs||[]).find(s=>s.id==c.sub),x=sb&&has(sb)?sb:(S.subs||[]).find(has);if(!x){el.hidden=true;return}
  const p=[];let lv=0,act="Тариф",f=0;
  if(x.expire>0){const d=new Date(x.expire*1000-1000),left=x.expire*1000-Date.now(),day=d.toLocaleDateString("ru-RU",{day:"numeric",month:"long"});
   if(left<=0){p.push("Срок закончился "+day);lv=2;act="Продлить"}
@@ -207,9 +209,9 @@ function plan(){const el=$("plan"),x=(S.subs||[]).find(s=>(s.expire||0)>0||(s.to
  if(x.total>0){const u=(x.upload||0)+(x.download||0);f=Math.min(1,u/x.total);
   if(u>=x.total){p.push("трафик закончился: "+gb(u)+" из "+gb(x.total)+" ГБ");lv=2;if(act=="Тариф")act="Докупить"}
   else{p.push("трафик "+gb(u)+" из "+gb(x.total)+" ГБ");if(f>=.8){lv=Math.max(lv,1);if(act=="Тариф")act="Докупить"}}}
- let t=p.join(" · ");t=t.charAt(0).toUpperCase()+t.slice(1);
+ let t=p.join(" · ");t=t.charAt(0).toUpperCase()+t.slice(1);const an=(x.announce||"").trim();
  const url=/^https:\/\//.test(x.web||"")?x.web:/^https:\/\//.test(x.support||"")?x.support:"";
- el.className="banner"+(lv?" w"+lv:"");el.innerHTML="<div>"+esc(t)+(x.total>0?'<div class="bar"><i style="width:'+Math.max(f*100,.5).toFixed(1)+'%"></i></div>':"")+"</div>"+(url?'<a class="btn" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+act+"</a>":"");el.hidden=false}
+ el.className="banner"+(lv?" w"+lv:"");el.innerHTML="<div>"+(an?esc(an)+(t?'<small class="pt">'+esc(t)+"</small>":""):esc(t))+(x.total>0?'<div class="bar"><i style="width:'+Math.max(f*100,.5).toFixed(1)+'%"></i></div>':"")+"</div>"+(url?'<a class="btn" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+act+"</a>":"");el.hidden=false}
 // 11.12 (владелец): строгие копии своей подписки («🔒 Польша» рядом с «🇵🇱 Польша») не показываем — это то же, что режим «Весь трафик»
 function twin(x){const sb=S.subs.find(s=>s.id==x.sub)||{},p=split(x.name);if(!sb.ours||!p.lock)return null;return S.srvs.find(y=>y.sub==x.sub&&y.key!=x.key&&!split(y.name).lock&&split(y.name).name==p.name)||null}
 function lines(){return S.srvs.filter(x=>!twin(x)).map(line)}
@@ -217,7 +219,8 @@ let migrating=false;
 async function migrate(){const x=S.srvs.find(y=>y.key==S.line),t=x&&twin(x);if(!t||migrating)return;migrating=true;
  const on=S.on;busy=on;await api("select",{key:t.key});if(S.set.mode!="global")await api("set",{mode:"global"});busy=false;migrating=false;draw();toast("Строгие копии убраны из списка: выбран «"+split(t.name).name+"» и режим «Весь трафик»")}
 function srvHtml(x,sel){return '<div class="srv'+(sel&&x.key==sel.key?" sel":"")+'" data-k="'+esc(x.key)+'">'+flag(x.code)+"<div><b>"+esc(x.name)+"</b><small>"+esc(x.hint)+'</small></div><span class="ms '+pingCls(x.ping)+'">'+pingTxt(x)+"</span></div>"}
-function listHtml(ls,sel){let h="",g=null;for(const x of ls){if(x.group!==g){g=x.group;h+='<div class="grp">'+esc(g)+"</div>"}h+=srvHtml(x,sel)}return h}
+function selFirst(ls,sel){if(!sel)return ls;const g=ls.filter(x=>x.group==sel.group);return g.filter(x=>x.key==sel.key).concat(g.filter(x=>x.key!=sel.key),ls.filter(x=>x.group!=sel.group))}
+function listHtml(ls,sel){ls=selFirst(ls,sel);let h="",g=null;for(const x of ls){if(x.group!==g){g=x.group;h+='<div class="grp">'+esc(g)+"</div>"}h+=srvHtml(x,sel)}return h}
 function bind(el){el.querySelectorAll(".srv").forEach(e=>e.onclick=()=>pick(e.dataset.k))}
 function cur(){const L=lines();return L.find(x=>x.key==S.line)||L[0]}
 // 11.12, 1.1.10: обновление. Android: APK скачивается сам на Wi‑Fi, ставит человек; Linux/macOS: файлы уже заменены — нужен перезапуск
@@ -318,8 +321,8 @@ function drawSet(){if(!S)return;$("tgAuto").classList.toggle("on",!!S.set.auto);
   "«Прокси» включает прокси системы: браузеры и программы, которые берут эти настройки, идут через сервер. «TUN» заворачивает весь трафик компьютера, для него нужен пароль администратора. При выходе прежние настройки возвращаются.";
  $("ver").textContent="Версия "+S.ver+" · "+S.os;$("quitRow").style.display=AND()?"none":"";
  $("subs").innerHTML=S.subs.map(s=>{const t=[];if(s.total>0)t.push("трафик "+gb((s.upload||0)+(s.download||0))+" из "+gb(s.total)+" ГБ");if(s.expire>0)t.push("оплачено по "+new Date(s.expire*1000-1000).toLocaleDateString("ru-RU"));
-  return '<div class="card subc"><h3>'+esc(brand(s.name))+'</h3><p class="m">'+(s.count||0)+" "+srvW(s.count||0)+(s.updated?" · обновлена "+ago(s.updated):"")+"</p>"+(s.error?'<p class="m" style="color:var(--bad)">Не обновилась: '+esc(s.error)+"</p>":t.length?'<p class="m">'+esc(t.join(" · "))+"</p>":"")
-  +(s.total>0?'<div class="bar"><i style="width:'+Math.min(100,((s.upload||0)+(s.download||0))/s.total*100).toFixed(1)+'%"></i></div>':"")+'<div class="acts">'+(/^https:\/\//.test(s.web||"")?'<a class="btn" href="'+esc(s.web)+'" target="_blank" rel="noopener noreferrer">Кабинет</a>':"")+'<button class="btn" data-rm="'+esc(s.id)+'">Удалить</button></div></div>'}).join("")||'<p class="m" style="margin:4px 4px 12px">Подписок пока нет.</p>';
+  return '<div class="card subc"><h3>'+esc(brand(s.name))+'</h3><p class="m">'+(s.count||0)+" "+srvW(s.count||0)+(s.updated?" · обновлена "+ago(s.updated):"")+"</p>"+(s.error?'<p class="m" style="color:var(--bad)">Не обновилась: '+esc(s.error)+"</p>":t.length?'<p class="m">'+esc(t.join(" · "))+"</p>":"")+((s.announce||"").trim()&&!s.error?'<p class="m">'+esc(s.announce.trim())+"</p>":"")
+  +(s.total>0?'<div class="bar"><i style="width:'+Math.min(100,((s.upload||0)+(s.download||0))/s.total*100).toFixed(1)+'%"></i></div>':"")+'<div class="acts">'+(/^https:\/\//.test(s.web||"")?'<a class="btn" href="'+esc(s.web)+'" target="_blank" rel="noopener noreferrer">Кабинет</a>':"")+(/^https:\/\//.test(s.support||"")?'<a class="btn" href="'+esc(s.support)+'" target="_blank" rel="noopener noreferrer">Поддержка</a>':"")+'<button class="btn" data-rm="'+esc(s.id)+'">Удалить</button></div></div>'}).join("")||'<p class="m" style="margin:4px 4px 12px">Подписок пока нет.</p>';
  $("subs").querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>rm(b.dataset.rm))}
 function srvW(n){const m=n%100,k=n%10;return m>=11&&m<=14?"серверов":k==1?"сервер":k>=2&&k<=4?"сервера":"серверов"}
 function ago(ms){const m=Math.round((Date.now()-ms)/6e4);return m<1?"только что":m<60?m+" мин назад":m<1440?Math.round(m/60)+" ч назад":Math.round(m/1440)+" дн назад"}
