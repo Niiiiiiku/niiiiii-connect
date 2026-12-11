@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.6"
+VER = "1.1.7"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -185,7 +185,7 @@ class Store:
     def __init__(s):
         os.makedirs(DATA, exist_ok=True); os.chmod(DATA, 0o700)
         s.subs = jload("subs.json", []); s.srvs = jload("servers.json", [])
-        s.set = {"mode": "sub", "tun": False, "socks": 10808, "http": 10809, "hwid": True, "line": "", "ua": "", **jload("settings.json", {})}
+        s.set = {"mode": "sub", "tun": False, "socks": 10808, "http": 10809, "hwid": True, "line": "", "ua": "", "auto": False, "rules": {"proxy": "", "direct": "", "block": ""}, **jload("settings.json", {})}
         s.lock = threading.RLock()
 
     def save(s):
@@ -275,6 +275,17 @@ def dns(prof):
     return d
 
 
+def split_rules(text):
+    """строки «Свои правила» -> (домены, адреса): адреса — IPv4/IPv6 с маской и geoip:"""
+    dom, ip = [], []
+    for x in str(text or "").splitlines()[:2000]:
+        x = x.strip()
+        if not x or x.startswith("#"): continue
+        isip = x.startswith("geoip:") or re.fullmatch(r"[\d.]+(/\d{1,2})?", x) or (":" in x and re.fullmatch(r"[0-9a-fA-F:]+(/\d{1,3})?", x) and not x.startswith(("geosite:", "domain:", "full:", "regexp:", "keyword:")))
+        (ip if isip else dom).append(x)
+    return dom, ip
+
+
 def build(st, sv):
     sb = st.sub(sv["sub"]) or {}; prof = sb.get("routing") or next((x["routing"] for x in st.subs if x.get("routing")), None)
     mode = st.set.get("mode", "sub")
@@ -308,10 +319,20 @@ def build(st, sv):
             if prof.get(k + "Ip"): body.append(rule(t, ip=prof[k + "Ip"]))
         body += [rule("o:" + direct, ip=["geoip:private"]), fin(proxy if str(prof.get("GlobalProxy", "")).lower() == "true" else "o:" + direct)]
     else: body = cur
-    rt["rules"] = body
+    # 11.12: свои правила (как на Windows) — выше правил подписки; порядок: блок, напрямую, через сервер
+    top = [{"type": "field", "inboundTag": ["api-in"], "outboundTag": "api"}]
+    for k, t in (("block", "o:" + block), ("direct", "o:" + direct), ("proxy", proxy)):
+        dom, ip = split_rules((st.set.get("rules") or {}).get(k, ""))
+        if dom: top.append(rule(t, dom=dom))
+        if ip: top.append(rule(t, ip=ip))
+    rt["rules"] = top + body
+    # счётчики трафика для скорости на главном экране: xray api statsquery
+    c["api"] = {"tag": "api", "services": ["StatsService"]}; c["stats"] = {}
+    c["policy"] = {"system": {"statsOutboundUplink": True, "statsOutboundDownlink": True}}
     rt.setdefault("domainStrategy", (prof or {}).get("DomainStrategy") or "IPIfNonMatch")
     sn = {"enabled": True, "destOverride": ["http", "tls", "quic"], "routeOnly": True}
-    c["inbounds"] = [{"tag": "socks-in", "protocol": "socks", "listen": "127.0.0.1", "port": st.set["socks"], "settings": {"udp": True, "auth": "noauth"}, "sniffing": sn},
+    c["inbounds"] = [{"tag": "api-in", "protocol": "dokodemo-door", "listen": "127.0.0.1", "port": st.set["api"], "settings": {"address": "127.0.0.1"}},
+                     {"tag": "socks-in", "protocol": "socks", "listen": "127.0.0.1", "port": st.set["socks"], "settings": {"udp": True, "auth": "noauth"}, "sniffing": sn},
                      {"tag": "http-in", "protocol": "http", "listen": "127.0.0.1", "port": st.set["http"], "settings": {}, "sniffing": sn}]
     if st.set.get("tun"):
         c["inbounds"].append({"tag": "tun-in", "protocol": "tun", "sniffing": sn, "settings": {
@@ -413,7 +434,7 @@ class Core:
             if not sv: return "нет серверов: добавьте подписку"
             xr = xray_path()
             if not xr: return "не найдено ядро Xray: запустите установку заново"
-            st.set["line"] = srvkey(sv); st.save()
+            st.set["line"] = srvkey(sv); st.set["api"] = free_port(); st.save()
             cfg = build(st, sv); f = P("run.json"); jsave("run.json", cfg)
             env = dict(os.environ, XRAY_LOCATION_ASSET=os.path.dirname(xr) if os.path.exists(os.path.join(os.path.dirname(xr), "geoip.dat")) else P("bin"))
             t = run(xr, "run", "-test", "-config", f, t=20)
@@ -436,7 +457,7 @@ class Core:
                 state = jload("state.json", {})
                 if "proxy" not in state: state["proxy"] = SysProxy.read()
                 state["pid"] = s.proc.pid; jsave("state.json", state); SysProxy.set(st.set["http"], st.set["socks"])
-            s.on, s.since, s.err = True, time.time(), ""; log("включено:", sv["name"], "TUN" if st.set.get("tun") else "прокси")
+            s.on, s.since, s.err = True, time.time(), ""; s.total, s.last = 0, None; s.skip = {o.get("tag") for o in cfg["outbounds"] if o.get("protocol") in ("freedom", "blackhole", "dns")} | {"api"}; log("включено:", sv["name"], "TUN" if st.set.get("tun") else "прокси")
             return None
 
     def _mac_tun(s, xr, f, env):
@@ -445,7 +466,7 @@ class Core:
         sh = f"XRAY_LOCATION_ASSET={q(asset)} nohup {q(xr)} run -config {q(f)} >/dev/null 2>&1 & echo $! > {q(pidf)}"
         r = run("osascript", "-e", f'do shell script "{asq(sh)}" with administrator privileges', t=120)
         if not r or r.returncode != 0: return "без прав администратора TUN не включить"
-        time.sleep(1.5); s.proc = None; s.on, s.since = True, time.time(); log("включено: TUN (macOS)"); return None
+        time.sleep(1.5); s.proc = None; s.on, s.since = True, time.time(); s.total, s.last = 0, None; log("включено: TUN (macOS)"); return None
 
     def _stop(s):
         if s.proc and s.proc.poll() is None:
@@ -462,6 +483,23 @@ class Core:
             os.remove(P("tun.pid"))
         s.proc = None
 
+    def stats(s):
+        """скорость (байт/с) и трафик за сеанс через сервер: счётчики ядра со сбросом"""
+        if not s.on: return None
+        xr = xray_path(); r = run(xr, "api", "statsquery", f"--server=127.0.0.1:{s.st.set.get('api')}", "-reset", t=3) if xr else None
+        if not r or r.returncode != 0: return None
+        try: st = json.loads(r.stdout or "{}").get("stat") or []
+        except ValueError: return None
+        up = dn = 0
+        for x in st:
+            n = (x.get("name") or "").split(">>>")
+            if len(n) == 4 and n[0] == "outbound" and n[1] not in getattr(s, "skip", set()):
+                v = int(x.get("value") or 0)
+                if n[3] == "uplink": up += v
+                else: dn += v
+        t = time.time(); dt = max(0.2, t - s.last) if s.last else 1.0; s.last = t; s.total += up + dn
+        return {"down": dn / dt, "up": up / dt, "total": s.total}
+
     def disconnect(s):
         with s.lock:
             s._stop(); state = jload("state.json", {})
@@ -476,6 +514,18 @@ def asq(s): return s.replace("\\", "\\\\").replace('"', '\\"')        # стро
 
 
 def srvkey(x): return x["sub"] + "|" + x["name"]
+
+
+def free_port():
+    with socket.socket() as k: k.bind(("127.0.0.1", 0)); return k.getsockname()[1]
+
+
+def ours(url):
+    """подписка Niiiiii VPS: сравниваем домен по отпечатку, чтобы в открытом коде не было адреса (как OurSub на Windows)"""
+    try:
+        h = (urllib.parse.urlsplit(url).hostname or "").lower().split(".")
+        return len(h) >= 2 and hashlib.sha256((h[-2] + "." + h[-1]).encode()).hexdigest().startswith("3fe80bf3d96f5372")
+    except ValueError: return False
 
 
 def tcp_ms(host, prt, t=3.0):
@@ -504,8 +554,8 @@ PINGS = {}
 def state():
     st = ST; subs = []
     for sb in st.subs:
-        subs.append({k: sb.get(k) for k in ("id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support")})
-    return {"ver": VER, "os": OS_NAME, "on": CORE.on, "since": CORE.since, "line": st.set.get("line"), "set": {k: st.set.get(k) for k in ("mode", "tun", "socks", "http", "hwid")},
+        subs.append({**{k: sb.get(k) for k in ("id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support")}, "ours": ours(sb.get("url") or "")})
+    return {"ver": VER, "os": OS_NAME, "on": CORE.on, "since": CORE.since, "line": st.set.get("line"), "set": {k: st.set.get(k) for k in ("mode", "tun", "socks", "http", "hwid", "auto", "rules")},
             "subs": subs, "srvs": [{"key": srvkey(x), "name": x["name"], "kind": x.get("kind", ""), "sub": x["sub"], "ping": PINGS.get(srvkey(x))} for x in st.srvs],
             "core": bool(xray_path())}
 
@@ -556,10 +606,17 @@ class H(BaseHTTPRequestHandler):
         elif p == "/api/connect": err = CORE.connect()
         elif p == "/api/disconnect": CORE.disconnect()
         elif p == "/api/set":
-            for k in ("mode", "tun", "hwid"):
-                if k in a: ST.set[k] = a[k]
+            if a.get("mode") in ("sub", "split", "global"): ST.set["mode"] = a["mode"]
+            for k in ("tun", "hwid", "auto"):
+                if k in a: ST.set[k] = bool(a[k])
+            if isinstance(a.get("rules"), dict): ST.set["rules"] = {k: str(a["rules"].get(k) or "")[:100000] for k in ("proxy", "direct", "block")}
             ST.save()
-            if CORE.on and ("mode" in a or "tun" in a): CORE.disconnect(); err = CORE.connect()
+            if CORE.on and ("mode" in a or "tun" in a or "rules" in a): CORE.disconnect(); err = CORE.connect()
+        elif p == "/api/stats": return s.send(200, CORE.stats() or {})
+        elif p == "/api/log":
+            try: lg = "".join(open(P("app.log"), encoding="utf-8", errors="replace").readlines()[-150:])
+            except OSError: lg = ""
+            return s.send(200, {"log": lg})
         elif p == "/api/check":
             try:
                 pr = urllib.request.ProxyHandler({"https": f"http://127.0.0.1:{ST.set['http']}"}) if CORE.on and not ST.set.get("tun") else urllib.request.ProxyHandler({})
@@ -580,11 +637,11 @@ PAGE = open(os.path.join(APPDIR, "ui.html"), encoding="utf-8").read() if os.path
 def open_window(url):
     for b in ("chromium", "chromium-browser", "google-chrome", "microsoft-edge", "brave-browser"):
         if shutil.which(b):
-            subprocess.Popen([b, f"--app={url}", "--window-size=440,860"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); return
+            subprocess.Popen([b, f"--app={url}", "--window-size=480,880"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); return
     if MAC:
         for app in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium"):
             if os.path.isdir(f"/Applications/{app}.app"):
-                subprocess.Popen(["open", "-na", app, "--args", f"--app={url}", "--window-size=440,860"]); return
+                subprocess.Popen(["open", "-na", app, "--args", f"--app={url}", "--window-size=480,880"]); return
     webbrowser.open(url)
 
 
@@ -602,6 +659,7 @@ def main():
     url = f"http://127.0.0.1:{prt}/?k={TOKEN}"; log("окно:", f"127.0.0.1:{prt}")
     print("Niiiiii Connect:", url, flush=True)
     threading.Thread(target=ping_all, daemon=True).start()
+    if ST.set.get("auto") and ST.srvs: threading.Thread(target=lambda: log("автоподключение:", CORE.connect() or "ок"), daemon=True).start()
     if "--no-browser" not in a: threading.Timer(0.4, open_window, [url]).start()
     try: srv.serve_forever()
     finally: bye()

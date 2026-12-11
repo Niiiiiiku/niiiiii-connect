@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.1.6";
+    public static final String VER = "1.1.7";
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
     // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
@@ -62,8 +62,35 @@ public final class Core {
         dir = c.getFilesDir();
         subs = readArr("subs.json"); srvs = readArr("servers.json");
         set = readObj("settings.json");
-        try { if (!set.has("mode")) set.put("mode", "sub"); if (!set.has("hwid")) set.put("hwid", true); } catch (JSONException ignored) { }
+        try {
+            if (!set.has("mode")) set.put("mode", "sub"); if (!set.has("hwid")) set.put("hwid", true); if (!set.has("auto")) set.put("auto", false);
+            if (!set.has("rules")) set.put("rules", new JSONObject().put("proxy", "").put("direct", "").put("block", "")); if (!set.has("apps")) set.put("apps", new JSONArray());
+        } catch (JSONException ignored) { }
     }
+
+    // ---------- журнал (последние 200 строк, для «Настройки» → «Журнал») ----------
+    static final java.util.ArrayDeque<String> LOG = new java.util.ArrayDeque<>();
+    public static void note(String s) {
+        synchronized (LOG) { LOG.addLast(new java.text.SimpleDateFormat("dd.MM HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) + "  " + s); while (LOG.size() > 200) LOG.removeFirst(); }
+    }
+    public static String log() { synchronized (LOG) { return String.join("\n", LOG); } }
+    /** подписка Niiiiii VPS: домен по отпечатку (как OurSub на Windows) — в открытом коде нет адреса */
+    public static boolean ours(String url) {
+        try { String[] h = new URL(url).getHost().toLowerCase(java.util.Locale.ROOT).split("\\."); return h.length >= 2 && sha(h[h.length - 2] + "." + h[h.length - 1]).startsWith("3fe80bf3d96f5372"); }
+        catch (Exception e) { return false; }
+    }
+    /** строки «Свои правила» -> [домены, адреса] */
+    static JSONArray[] splitRules(String text) {
+        JSONArray dom = new JSONArray(), ip = new JSONArray(); int n = 0;
+        for (String x : String.valueOf(text).split("\n")) {
+            x = x.trim(); if (x.isEmpty() || x.startsWith("#")) continue; if (++n > 2000) break;
+            boolean isIp = x.startsWith("geoip:") || x.matches("[\\d.]+(/\\d{1,2})?") || (x.contains(":") && x.matches("[0-9a-fA-F:]+(/\\d{1,3})?"));
+            (isIp ? ip : dom).put(x);
+        }
+        return new JSONArray[]{dom, ip};
+    }
+    /** теги исходящих, которые не считаем в скорости: напрямую, блок, DNS */
+    public volatile Set<String> skip = new HashSet<>();
 
     // ---------- файлы ----------
     String read(String n) {
@@ -401,6 +428,12 @@ public final class Core {
             }
         } else body = cur != null ? cur : new JSONArray();
         JSONArray all = new JSONArray().put(new JSONObject().put("type", "field").put("inboundTag", arr("tun-in")).put("port", "53").put("outboundTag", dnsOut));
+        // 11.12: свои правила (как на Windows) — выше правил подписки: блок, напрямую, через сервер
+        JSONObject my = set.optJSONObject("rules");
+        for (String[] k : new String[][]{{"block", "o:" + block}, {"direct", "o:" + direct}, {"proxy", proxy}}) {
+            JSONArray[] di = splitRules(my != null ? my.optString(k[0]) : "");
+            if (di[0].length() > 0) all.put(rule(k[1], di[0], null)); if (di[1].length() > 0) all.put(rule(k[1], null, di[1]));
+        }
         for (int i = 0; i < body.length(); i++) all.put(body.get(i));
         rt.put("rules", all);
         if (!rt.has("domainStrategy")) rt.put("domainStrategy", prof != null && !prof.optString("DomainStrategy").isEmpty() ? prof.optString("DomainStrategy") : "IPIfNonMatch");
@@ -409,6 +442,10 @@ public final class Core {
                 .put(new JSONObject().put("tag", "tun-in").put("protocol", "tun").put("settings", new JSONObject().put("name", "xray0").put("MTU", 1500)).put("sniffing", sn))
                 .put(new JSONObject().put("tag", "socks-in").put("protocol", "socks").put("listen", "127.0.0.1").put("port", SOCKS).put("settings", new JSONObject().put("udp", false).put("auth", "password").put("accounts", new JSONArray().put(new JSONObject().put("user", SU).put("pass", SP)))).put("sniffing", sn)));
         c.put("log", new JSONObject().put("loglevel", "warning"));
+        // счётчики трафика для скорости на главном экране (queryAllOutboundTrafficStats)
+        c.put("stats", new JSONObject()).put("policy", new JSONObject().put("system", new JSONObject().put("statsOutboundUplink", true).put("statsOutboundDownlink", true)));
+        Set<String> sk = new HashSet<>(); for (int i = 0; i < outs.length(); i++) { JSONObject o = outs.getJSONObject(i); String pr = o.optString("protocol"); if (pr.equals("freedom") || pr.equals("blackhole") || pr.equals("dns")) sk.add(o.optString("tag")); }
+        skip = sk;
         return c;
     }
     static String tag(JSONArray outs, String proto, String def) {

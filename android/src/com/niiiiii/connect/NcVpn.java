@@ -10,6 +10,7 @@ import android.net.VpnService;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -25,6 +26,8 @@ public class NcVpn extends VpnService {
     public static final String START = "start", STOP = "stop";
     public static volatile boolean on; public static volatile long since; public static volatile String err = "";
     static CoreController core; static ParcelFileDescriptor tun;
+    /** список «Программы напрямую» поменялся: подключение Android надо создать заново (список задаётся при создании) */
+    public static volatile boolean rebuild;
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
         if (i != null && STOP.equals(i.getAction())) { stop(); stopSelf(); return START_NOT_STICKY; }
@@ -52,11 +55,15 @@ public class NcVpn extends VpnService {
             assets();
             Libv2ray.initCoreEnv(getFilesDir().getAbsolutePath(), "");
             String cfg = c.build(sv).toString();
+            if (rebuild && tun != null) { try { tun.close(); } catch (Exception ignored) { } tun = null; }
+            rebuild = false;
             if (tun == null) {
                 Builder b = new Builder().setSession("Niiiiii Connect").setMtu(1500)
                         .addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1");
                 try { b.addAddress("fdfe:dcba:9876::1", 126).addRoute("::", 0); } catch (Exception ignored) { }
                 b.addDisallowedApplication(getPackageName());
+                JSONArray direct = c.set.optJSONArray("apps");      // 11.12: «Маршруты» → «Программы»: мимо сервера
+                for (int i = 0; direct != null && i < direct.length(); i++) try { b.addDisallowedApplication(direct.getString(i)); } catch (Exception ignored) { }
                 if (Build.VERSION.SDK_INT >= 29) b.setMetered(false);
                 tun = b.establish();
                 if (tun == null) throw new Exception("Android не дал включить VPN");
@@ -67,9 +74,10 @@ public class NcVpn extends VpnService {
                 public long startup() { return 0; }
             });
             core.startLoop(cfg, tun.getFd());
-            on = true; since = System.currentTimeMillis(); err = "";
+            if (!on) since = System.currentTimeMillis();
+            on = true; err = ""; Core.note("подключено: " + sv.optString("name"));
         } catch (Exception e) {
-            err = String.valueOf(e.getMessage()); on = false; stop(); stopSelf();
+            err = String.valueOf(e.getMessage()); Core.note("не подключилось: " + err); on = false; stop(); stopSelf();
         }
     }
 
