@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
             JSONArray subs = new JSONArray();
             for (int i = 0; i < core.subs.length(); i++) {
                 JSONObject s = core.subs.getJSONObject(i), x = new JSONObject();
-                for (String k : new String[]{"id", "name", "count", "updated", "error", "upload", "download", "total", "expire"}) x.put(k, s.opt(k));
+                for (String k : new String[]{"id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support"}) x.put(k, s.opt(k));
                 subs.put(x);
             }
             JSONArray srv = new JSONArray();

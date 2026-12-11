@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.5.0")]
+[assembly: AssemblyVersion("1.1.6.0")]
 
 namespace NiiiiiiGame
 {
@@ -550,6 +550,7 @@ namespace NiiiiiiGame
             OptEnvProxy.Click += (s, e) => SetEnvProxy(OptEnvProxy.IsChecked == true);
             F<Button>("RestartBtn").Click += (s, e) => RestartStale();
             F<Button>("RestartClose").Click += (s, e) => { staleOff = true; F<Border>("RestartBanner").Visibility = Visibility.Collapsed; };
+            F<Button>("PlanBtn").Click += (s, e) => { try { if (planUrl != null) Process.Start(planUrl); } catch { } };
             F<Button>("OtherClose").Click += (s, e) => { otherHidden = otherKey; F<Border>("OtherBanner").Visibility = Visibility.Collapsed; };
             OptGames.Click += (s, e) => { S["games"] = OptGames.IsChecked == true; SaveSettings(); Note("игры напрямую: " + (OptGames.IsChecked == true ? "вкл" : "выкл")); ApplySoon(); };
             AppsList.ItemsSource = Apps;
@@ -842,6 +843,59 @@ namespace NiiiiiiGame
             int every = Int("subHours", 0); long h = every > 0 ? every : x.Hours > 0 ? x.Hours : 12;
             return Store.Now() - Math.Max(x.Updated, x.Tried) > 3600000L * h;
         }
+        // 11.12: тариф на главном экране. Данные — заголовок subscription-userinfo (expire — 00:00 дня после оплаченного;
+        // total 0 — без лимита), кнопка ведёт на profile-web-page-url, иначе support-url. Бесплатный доступ заголовка не шлёт — плашки нет
+        string planUrl;
+        static string Gb(long u, long t)        // «345 из 400 ГБ»: тарифы в целых гигабайтах, дробь — только меньше 10
+        {
+            Func<long, string> g = v => { double d = v / 1073741824.0; return d < 10 ? d.ToString("0.#", new System.Globalization.CultureInfo("ru-RU")) : Math.Round(d).ToString(); };
+            return g(u) + " из " + g(t) + " ГБ";
+        }
+        void ShowPlan(Sub demo = null)
+        {
+            Sub x = demo; var l = Selected();
+            if (x == null && l != null) { var sv = St.Srvs.FirstOrDefault(y => y.Key == l.Key); if (sv != null) x = St.Get(sv.Sub); }
+            if (x == null || (x.Expire <= 0 && x.Total <= 0)) x = St.Subs.FirstOrDefault(y => y.Expire > 0 || y.Total > 0);
+            var b = F<Border>("PlanBanner");
+            if (x == null) { b.Visibility = Visibility.Collapsed; return; }
+            var ru = new System.Globalization.CultureInfo("ru-RU"); var parts = new List<string>(); int lvl = 0; string act = "Тариф";
+            if (x.Expire > 0)
+            {
+                var d = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(x.Expire).ToLocalTime(); var left = d - DateTime.Now; var last = d.AddSeconds(-1).ToString("d MMMM", ru);
+                if (left.TotalSeconds <= 0) { parts.Add("Срок закончился " + last); lvl = 2; act = "Продлить"; }
+                else
+                {
+                    int n = (int)Math.Ceiling(left.TotalDays); int m = n % 100, k = n % 10;
+                    parts.Add("Оплачено по " + last + (n <= 7 ? " · " + (k == 1 && m != 11 ? "остался " + n + " день" : "осталось " + n + (k >= 2 && k <= 4 && (m < 12 || m > 14) ? " дня" : " дней")) : ""));
+                    if (left.TotalDays <= 1) { lvl = 1; act = "Продлить"; }
+                }
+            }
+            var bar = F<Grid>("PlanBar");
+            if (x.Total > 0)
+            {
+                long u = x.Up + x.Down; double f = Math.Min(1.0, u / (double)x.Total);
+                if (u >= x.Total) { parts.Add("трафик закончился: " + Gb(u, x.Total)); lvl = 2; if (act == "Тариф") act = "Докупить"; }
+                else { parts.Add("трафик " + Gb(u, x.Total)); if (f >= .8) { lvl = Math.Max(lvl, 1); if (act == "Тариф") act = "Докупить"; } }
+                F<ColumnDefinition>("PlanUsed").Width = new GridLength(Math.Max(f, .002), GridUnitType.Star); F<ColumnDefinition>("PlanFree").Width = new GridLength(Math.Max(1 - f, .002), GridUnitType.Star);
+                F<Border>("PlanFill").Background = lvl == 2 ? Ui.Bad : lvl == 1 ? (Brush)Ui.Br("#E8A33D") : (Brush)W.FindResource("Grad");
+                bar.Visibility = Visibility.Visible;
+            }
+            else bar.Visibility = Visibility.Collapsed;
+            if (parts.Count == 0) { b.Visibility = Visibility.Collapsed; return; }
+            var txt = string.Join(" · ", parts); txt = char.ToUpper(txt[0]) + txt.Substring(1);
+            F<TextBlock>("PlanText").Text = txt;
+            b.Background = Ui.Br(lvl == 2 ? "#2EEF5B5B" : lvl == 1 ? "#24E8A33D" : "#12FFFFFF"); b.BorderBrush = Ui.Br(lvl == 2 ? "#66EF5B5B" : lvl == 1 ? "#66E8A33D" : "#24FFFFFF");
+            planUrl = Regex.IsMatch(x.Web ?? "", "^https://") ? x.Web : Regex.IsMatch(x.Support ?? "", "^https://") ? x.Support : null;
+            var pb = F<Button>("PlanBtn"); pb.Content = act; pb.Visibility = planUrl != null ? Visibility.Visible : Visibility.Collapsed;
+            b.Visibility = Visibility.Visible;
+            // напоминание в трее раз в день на уровень: окно часто свёрнуто
+            var key = x.Id + "|" + lvl + "|" + DateTime.Now.ToString("yyyyMMdd");
+            if (lvl > 0 && !shot && demo == null && Tray != null && Str(S, "planWarn") != key)
+            {
+                S["planWarn"] = key; SaveSettings();
+                Tray.ShowBalloonTip(8000, lvl == 2 ? "Подписка закончилась" : "Подписка скоро закончится", txt, lvl == 2 ? WF.ToolTipIcon.Warning : WF.ToolTipIcon.Info);
+            }
+        }
         void ShowSubs()
         {
             SubViews.Clear(); F<TextBlock>("SubsEmpty").Visibility = St.Subs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -876,6 +930,7 @@ namespace NiiiiiiGame
                 v.UpdVis = x.Id == Store.Manual ? Visibility.Collapsed : Visibility.Visible;
                 SubViews.Add(v);
             }
+            ShowPlan();
         }
         // подписка Niiiiii VPS: домен сравниваем по отпечатку, чтобы в открытом коде не было адреса серверов
         static bool OurSub(string url)
@@ -2134,6 +2189,8 @@ namespace NiiiiiiGame
             if (Array.IndexOf(Args, "--tunon") >= 0) { OptTun.IsChecked = true; TunPillUpd(); }
             if (Array.IndexOf(Args, "--stale") >= 0) { F<TextBlock>("RestartText").Text = "Telegram, Python открыты до подключения и идут мимо сервера. Перезапустить?"; F<Border>("RestartBanner").Visibility = Visibility.Visible; }
             if (Array.IndexOf(Args, "--other") >= 0) ShowOthers(new[] { "Happ, WireGuard", "1" });
+            int pi = Array.IndexOf(Args, "--plan");     // --plan 0|1|2: обычный, скоро конец, закончилось
+            if (pi >= 0) { int pl = int.Parse(Args[pi + 1]); var ex = DateTimeOffset.Now.Date.AddDays(pl == 0 ? 14 : pl == 1 ? 1 : -2); ShowPlan(new Sub { Id = "demo", Expire = new DateTimeOffset(ex).ToUnixTimeSeconds(), Total = 400L << 30, Down = (pl == 0 ? 120L : pl == 1 ? 345L : 400L) << 30, Web = "https://example.test/account?plan" }); }
             if (Array.IndexOf(Args, "--incy") >= 0) { IncyBanner.Visibility = Visibility.Visible; PowerBtn.LayoutTransform = new ScaleTransform(.8, .8); IncyText.Text = "Запущен INCY — он перехватывает трафик. Закройте его: значок INCY у часов → Выход."; }
             if (Array.IndexOf(Args, "--sheet") >= 0) OpenSheet(null);
             if (Array.IndexOf(Args, "--snack") >= 0) Toast2("Добавлено серверов: 3");

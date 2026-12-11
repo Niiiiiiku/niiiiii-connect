@@ -7,8 +7,8 @@
 body{background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;display:flex;justify-content:center}
 .app{width:100%;max-width:640px;display:flex;flex-direction:column;height:100%;padding:14px 16px 16px}
 header{display:flex;align-items:center;gap:10px;margin-bottom:4px}
-.logo{width:36px;height:36px;border-radius:9px;background:#0f0d14;display:grid;place-items:center}
-.logo i{display:inline-block;width:3px;height:14px;margin:0 1px;border-radius:2px;background:var(--grad)}
+.logo{width:36px;height:36px;border-radius:8px;background:linear-gradient(135deg,#5B4BEA,#9A63E6 55%,#E27FB8);display:grid;place-items:center}
+.logo i{display:inline-block;width:3px;height:15px;margin:0 .6px;border-radius:2px;background:#fff;box-shadow:0 .5px 1px #0003}
 h1{font-size:17px;font-weight:600;margin:0;flex:1}
 .ico{background:none;border:0;color:var(--mut);font-size:18px;cursor:pointer;padding:6px 8px;border-radius:8px}.ico:hover{background:#ffffff10;color:var(--fg)}
 .power{width:150px;height:150px;border-radius:50%;margin:14px auto 6px;display:grid;place-items:center;cursor:pointer;position:relative;border:1.5px solid #ffffff2a;background:#ffffff08;transition:.25s}
@@ -36,10 +36,12 @@ textarea{width:100%;min-height:90px;background:#ffffff0a;border:1px solid #fffff
 .seg{display:flex;flex-shrink:0;background:#ffffff0a;border-radius:10px;padding:3px}.seg button{white-space:nowrap;border:0;background:none;color:var(--mut);padding:6px 10px;border-radius:8px;cursor:pointer;font:inherit}.seg button.on{background:#ffffff1a;color:var(--fg)}
 .toast{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#272431f2;border:1px solid #ffffff26;border-radius:12px;padding:9px 14px;opacity:0;transition:.2s;max-width:90%;text-align:center;pointer-events:none}.toast.show{opacity:1}.toast.bad{color:#ffb4b4}
 .subitem{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.subitem small{color:var(--mut);display:block}
+.plan{display:flex;align-items:center;gap:10px;margin:0 0 6px;padding:9px 10px 9px 13px;border-radius:12px;background:#ffffff0d;border:1px solid #ffffff24;font-size:13px;line-height:1.35}.plan[hidden]{display:none}.plan div{flex:1;min-width:0}.plan .bar{height:4px;border-radius:2px;background:#ffffff26;margin-top:6px;overflow:hidden}.plan .bar i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,#7A5CE6,#B056A8)}.plan a{flex-shrink:0;padding:7px 12px;border-radius:9px;background:#ffffff14;border:1px solid #ffffff26;color:inherit;text-decoration:none;white-space:nowrap}.plan.w1{background:#e8a33d24;border-color:#e8a33d66}.plan.w1 .bar i{background:#E8A33D}.plan.w2{background:#ef5b5b2e;border-color:#ef5b5b66}.plan.w2 .bar i{background:#EF5B5B}
 </style></head><body>
 <div class="app">
  <header><div class="logo"><span><i></i><i></i><i></i><i></i><i></i><i></i></span></div><h1>Niiiiii Connect</h1>
   <button class="ico" title="Подписки и настройки" onclick="openSet()">⚙</button></header>
+ <div id="plan" class="plan" hidden></div>
  <div id="pw" class="power" onclick="toggle()"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></div>
  <div id="status" class="status">Отключено</div><div id="sub" class="sub"></div>
  <div class="row"><span>Серверы</span><span><a onclick="openAdd()">＋ Добавить</a> &nbsp; <a onclick="api('ping').then(draw)">Пинг</a></span></div>
@@ -68,7 +70,20 @@ async function api(p,b){const j=await call(p,b);if(j.err)toast(j.err,true);if(j.
 function toast(t,bad){const e=document.getElementById("toast");e.textContent=t;e.className="toast show"+(bad?" bad":"");clearTimeout(e._t);e._t=setTimeout(()=>e.className="toast",bad?6000:3000)}
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function flag(n){const m=String(n).match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);return m?m[0]:"🌐"}
-function draw(){if(!S)return;const pw=document.getElementById("pw");pw.className="power"+(S.on?" on":"")+(busy?" busy":"");
+// 11.12: тариф (subscription-userinfo): срок, трафик, «Продлить» на profile-web-page-url или support-url; бесплатный доступ заголовка не шлёт
+function gb(v){const d=v/1073741824;return d<10?String(Math.round(d*10)/10).replace(".",","):String(Math.round(d))}
+function plan(){const el=document.getElementById("plan"),x=(S.subs||[]).find(s=>(s.expire||0)>0||(s.total||0)>0);if(!x){el.hidden=true;return}
+ const p=[];let lv=0,act="Тариф",f=0;
+ if(x.expire>0){const d=new Date(x.expire*1000-1000),left=x.expire*1000-Date.now(),day=d.toLocaleDateString("ru-RU",{day:"numeric",month:"long"});
+  if(left<=0){p.push("Срок закончился "+day);lv=2;act="Продлить"}
+  else{const n=Math.ceil(left/864e5),m=n%100,k=n%10;p.push("Оплачено по "+day+(n<=7?" · "+(k==1&&m!=11?"остался "+n+" день":"осталось "+n+(k>=2&&k<=4&&(m<12||m>14)?" дня":" дней")):""));if(left<=864e5){lv=1;act="Продлить"}}}
+ if(x.total>0){const u=(x.upload||0)+(x.download||0);f=Math.min(1,u/x.total);
+  if(u>=x.total){p.push("трафик закончился: "+gb(u)+" из "+gb(x.total)+" ГБ");lv=2;if(act=="Тариф")act="Докупить"}
+  else{p.push("трафик "+gb(u)+" из "+gb(x.total)+" ГБ");if(f>=.8){lv=Math.max(lv,1);if(act=="Тариф")act="Докупить"}}}
+ let t=p.join(" · ");t=t.charAt(0).toUpperCase()+t.slice(1);
+ const url=/^https:\/\//.test(x.web||"")?x.web:/^https:\/\//.test(x.support||"")?x.support:"";
+ el.className="plan"+(lv?" w"+lv:"");el.innerHTML="<div>"+esc(t)+(x.total>0?'<div class="bar"><i style="width:'+Math.max(f*100,.5).toFixed(1)+'%"></i></div>':"")+"</div>"+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+act+"</a>":"");el.hidden=false}
+function draw(){if(!S)return;plan();const pw=document.getElementById("pw");pw.className="power"+(S.on?" on":"")+(busy?" busy":"");
  document.getElementById("status").textContent=busy?"Подключение…":S.on?"Подключено":"Отключено";
  const sel=S.srvs.find(x=>x.key==S.line)||S.srvs[0];
  document.getElementById("sub").textContent=!S.core?"Ядро Xray не найдено — запустите установку заново":S.on?dur()+" · "+(sel?sel.name:""):S.srvs.length?"Нажмите, чтобы подключиться":"Добавьте сервер, чтобы подключиться";
