@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.4.0")]
+[assembly: AssemblyVersion("1.1.5.0")]
 
 namespace NiiiiiiGame
 {
@@ -72,24 +72,26 @@ namespace NiiiiiiGame
         static Color C(string s) { return (Color)ColorConverter.ConvertFromString(s); }
 
         // знак Niiiiii VPS: шесть «i» с градиентом на тёмном квадрате (portal/portal.py LOGO, BARS)
+        // значок (11.12, по замечанию владельца: тёмный квадрат терялся на панели задач): фон — градиент бренда, знак — белые «i» крупнее
         public static FrameworkElement Logo(double size)
         {
-            var g = new Grid { Width = 128, Height = 128, Clip = new RectangleGeometry(new Rect(0, 0, 128, 128), 30, 30) };
-            g.Children.Add(new Rectangle { Fill = new LinearGradientBrush(C("#1F1C28"), C("#0B0A10"), 90) });
-            var grad = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(30, 28), EndPoint = new Point(98, 102) };
-            grad.GradientStops.Add(new GradientStop(C("#6D5CF6"), 0)); grad.GradientStops.Add(new GradientStop(C("#E98BC0"), .5));
-            grad.GradientStops.Add(new GradientStop(C("#FFC6A3"), 1));
-            var glow = Bars(grad); glow.Effect = new BlurEffect { Radius = 18 }; glow.Opacity = .8;
-            g.Children.Add(glow); g.Children.Add(Bars(grad));
+            var g = new Grid { Width = 128, Height = 128, Clip = new RectangleGeometry(new Rect(0, 0, 128, 128), 28.8, 28.8) };
+            var bg = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            bg.GradientStops.Add(new GradientStop(C("#5B4BEA"), 0)); bg.GradientStops.Add(new GradientStop(C("#9A63E6"), .55)); bg.GradientStops.Add(new GradientStop(C("#E27FB8"), 1));
+            g.Children.Add(new Rectangle { Fill = bg });
+            var marks = Bars(Brushes.White); marks.Effect = new DropShadowEffect { Color = Colors.Black, Opacity = .22, BlurRadius = 6, ShadowDepth = 1.5, Direction = 270 };
+            g.Children.Add(marks);
             return new Viewbox { Width = size, Height = size, Child = g };
         }
         static Canvas Bars(Brush b)
         {
             var c = new Canvas { Width = 128, Height = 128 }; int[] h = { 22, 30, 36, 36, 30, 22 };
+            const double bw = 10.5, gap = 4.3, x0 = 21.75, r = 6.51, top = 38.4, by = 56.42;
             for (int i = 0; i < 6; i++)
             {
-                var e = new Ellipse { Width = 9.2, Height = 9.2, Fill = b }; Canvas.SetLeft(e, 35.5 + i * 11.4 - 4.6); Canvas.SetTop(e, 39.4); c.Children.Add(e);
-                var r = new Rectangle { Width = 8, Height = h[i], RadiusX = 4, RadiusY = 4, Fill = b }; Canvas.SetLeft(r, 31.5 + i * 11.4); Canvas.SetTop(r, 54); c.Children.Add(r);
+                double x = x0 + i * (bw + gap);
+                var e = new Ellipse { Width = r * 2, Height = r * 2, Fill = b }; Canvas.SetLeft(e, x + bw / 2 - r); Canvas.SetTop(e, top); c.Children.Add(e);
+                var q = new Rectangle { Width = bw, Height = h[i] * 1.35, RadiusX = bw / 2, RadiusY = bw / 2, Fill = b }; Canvas.SetLeft(q, x); Canvas.SetTop(q, by); c.Children.Add(q);
             }
             return c;
         }
@@ -379,6 +381,8 @@ namespace NiiiiiiGame
             if (!created && (Array.IndexOf(a, "--autostart") >= 0 || Array.IndexOf(a, "--elevated") >= 0)) { try { created = m.WaitOne(20000); } catch (AbandonedMutexException) { created = true; } }   // при входе может ещё идти --restore
             if (!created)
             {
+                var dl = Ctl.DeepUrl(a);
+                if (dl != null) try { System.IO.File.WriteAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "add-link.txt"), dl); } catch { }
                 var me = Process.GetCurrentProcess();
                 foreach (var p in Process.GetProcessesByName(me.ProcessName))
                     if (p.Id != me.Id && p.MainWindowHandle != IntPtr.Zero) { ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); }
@@ -609,6 +613,7 @@ namespace NiiiiiiGame
             if (shot) { await Shot(); return; }
             await Incy();
             if (St.Fresh && !shot) { Note("первый запуск: беру подписки из INCY"); await ImportIncy(false); }
+            RegScheme(); var dl = DeepUrl(Args); if (dl != null) DeepAdd(dl);
             if ((Flag("auto", false) || Array.IndexOf(Args, "--connect") >= 0) && !on && !busy && !incyNow && Lines.Count > 0) { Connect(); await Task.Delay(4000); }
             else if (!on) Check();
             if (Flag("substart", true)) await UpdateSubs(false, null); else PingAll();
@@ -775,6 +780,39 @@ namespace NiiiiiiGame
             Note("из INCY добавлено подписок: " + n); ShowSubs();
             if (user) Toast2(n == 0 ? "Новых подписок в INCY нет" : "Добавлено подписок: " + n);
             await UpdateSubs(user, null);
+        }
+        // 11.12: ссылка «Подключить» из кабинета — niiiiii://add/<ссылка подписки>. Сами не добавляем: показываем ссылку,
+        // человек нажимает «Добавить» (чужой сайт не подсунет подписку молча)
+        public static string DeepUrl(string[] a)
+        {
+            foreach (var x in a ?? new string[0])
+            {
+                var m = Regex.Match(x ?? "", @"^niiiiii:(?://)?(?:add/)?(.+)$", RegexOptions.IgnoreCase); if (!m.Success) continue;
+                var u = m.Groups[1].Value.Trim(); if (Regex.IsMatch(u, "^https?%3A", RegexOptions.IgnoreCase)) u = Uri.UnescapeDataString(u);
+                if (Regex.IsMatch(u, @"^https?://\S+$", RegexOptions.IgnoreCase) && u.Length < 2000) return u;
+            }
+            return null;
+        }
+        void DeepAdd(string u)
+        {
+            ShowWin(); Note("ссылка из браузера: " + (Uri.IsWellFormedUriString(u, UriKind.Absolute) ? new Uri(u).Host : "?"));
+            if (St.Subs.Any(x => x.Url == u)) { Toast2("Эта подписка уже добавлена"); return; }
+            AddBox.Text = u; OpenSheet(null);
+            AddHint.Text = "Ссылка пришла из браузера (" + new Uri(u).Host + "). Нажмите «Добавить», если это ваша подписка."; AddHint.Foreground = Ui.Mut;
+        }
+        // своя схема ссылок в реестре пользователя: путь к программе может меняться, поэтому пишем при каждом запуске
+        static void RegScheme()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\niiiiii"))
+                {
+                    k.SetValue("", "URL:Niiiiii Connect"); k.SetValue("URL Protocol", "");
+                    using (var i = k.CreateSubKey("DefaultIcon")) i.SetValue("", "\"" + Exe + "\",0");
+                    using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + Exe + "\" \"%1\"");
+                }
+            }
+            catch { }
         }
         async void Add()
         {
@@ -1294,6 +1332,7 @@ namespace NiiiiiiGame
         void Tick()
         {
             tick++;
+            if (!shot) { var f = P("add-link.txt"); if (System.IO.File.Exists(f)) { string u = null; try { u = System.IO.File.ReadAllText(f).Trim(); System.IO.File.Delete(f); } catch { } if (u != null) DeepAdd(u); } }
             if (tick % 3 == 0 && !shot) Incy();
             if (on && !busy)
             {

@@ -92,6 +92,7 @@ static class Setup
         if (File.Exists(app)) try { var p = Process.Start(new ProcessStartInfo(app, "--restore") { WorkingDirectory = Dir }); p.WaitForExit(15000); } catch { }
         foreach (var l in new[] { StartLnk, DeskLnk }) try { File.Delete(l); } catch { }
         Registry.CurrentUser.DeleteSubKeyTree(Key, false);
+        try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\niiiiii", false); } catch { }    // ссылки «Подключить» из кабинета
         // сам себя удалить нельзя: папку убирает cmd после выхода
         var cmd = "/c timeout /t 2 /nobreak >nul & rd /s /q \"" + Dir + "\"";
         Process.Start(new ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
