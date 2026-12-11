@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
 
 namespace NiiiiiiGame
 {
@@ -488,6 +488,10 @@ namespace NiiiiiiGame
             Glass.Prepare(W, acrylic);
             F<Border>("Root").Background = acrylic ? Ui.Br("#B8141219") : Ui.Br("#141219");
             W.SourceInitialized += (s, e) => Glass.Apply(W, acrylic);
+            // 11.12: после перезагрузки окно из автозапуска (спрятано в значок до первой отрисовки, видеокарта ещё не готова) показывалось пустым —
+            // при каждом показе и разворачивании окно заново накладывает подложку и перерисовывается (сдвиг ширины на 1 пиксель пересоздаёт картинку)
+            W.IsVisibleChanged += (s, e) => { if (W.IsVisible) Repaint(acrylic); };
+            W.StateChanged += (s, e) => { if (W.WindowState != WindowState.Minimized && W.IsVisible) Repaint(acrylic); };
             var wa = SystemParameters.WorkArea; if (W.Height > wa.Height - 12) W.Height = Math.Max(W.MinHeight, wa.Height - 12);
             F<TextBlock>("VerText").Text = "Версия " + Assembly.GetExecutingAssembly().GetName().Version.ToString(3) + " · ядро Xray " + XrayVer();
 
@@ -569,11 +573,13 @@ namespace NiiiiiiGame
             SearchBox.TextChanged += (s, e) => Filter();
 
             LoadSettings();
-            dcWant = Flag("discord", true); ShowApps(null);
+            SeedApps(); dcWant = Flag("discord", true); ShowApps(null);
             dcWant = Flag("discord", true); OptEnvProxy.IsChecked = Flag("envProxy", false); OptTun.IsChecked = Flag("tun", false); OptGames.IsChecked = Flag("games", true); OptAuto.IsChecked = Flag("auto", false); OptStart.IsChecked = StartupOn();
             OptAuto.Click += (s, e) => { S["auto"] = OptAuto.IsChecked == true; SaveSettings(); };
             OptTun.Click += (s, e) => SetTun(OptTun.IsChecked == true);
-            F<Button>("TunPill").Click += (s, e) => TunMenu(F<Button>("TunPill")); TunPillUpd();
+            F<Button>("SegProxy").Click += (s, e) => { if (Tun) { OptTun.IsChecked = false; SetTun(false); } };
+            F<Button>("SegTun").Click += (s, e) => { if (!Tun) { OptTun.IsChecked = true; SetTun(true); } };
+            TunPillUpd();
             OptTray.IsChecked = Flag("tray", true); OptTray.Click += (s, e) => { S["tray"] = OptTray.IsChecked == true; SaveSettings(); };
             var view = CollectionViewSource.GetDefaultView(Lines); view.GroupDescriptions.Add(new PropertyGroupDescription("Group"));
             Chart.SizeChanged += (s, e) => DrawChart();
@@ -1415,6 +1421,20 @@ namespace NiiiiiiGame
         {
             var mi = new MenuItem { Header = text, Tag = icon }; mi.Click += (s, e) => act(); return mi;
         }
+        void Repaint(bool acrylic)
+        {
+            W.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                try
+                {
+                    if (!W.IsVisible || W.WindowState == WindowState.Minimized) return;
+                    Glass.Apply(W, acrylic);
+                    if (W.WindowState == WindowState.Normal && !double.IsNaN(W.Width)) { double w0 = W.Width; W.Width = w0 + 1; W.UpdateLayout(); W.Width = w0; }
+                    W.InvalidateVisual(); W.UpdateLayout();
+                }
+                catch { }
+            }));
+        }
         void ShowWin() { W.Show(); if (W.WindowState == WindowState.Minimized) W.WindowState = WindowState.Normal; W.Activate(); }
         void TrayText()
         {
@@ -1517,15 +1537,43 @@ namespace NiiiiiiGame
         // переключатель на главном экране (11.12): Прокси или TUN
         void TunPillUpd()
         {
-            F<TextBlock>("TunText").Text = Tun ? "TUN" : "Прокси";
-            F<TextBlock>("TunIcon").Text = Tun ? "\uE839" : "\uE774";
+            var on1 = new LinearGradientBrush(Color.FromRgb(0x7A, 0x5C, 0xE6), Color.FromRgb(0xB0, 0x56, 0xA8), 0); on1.Freeze();
+            foreach (var x in new[] { new { B = F<Button>("SegProxy"), A = !Tun }, new { B = F<Button>("SegTun"), A = Tun } })
+            {
+                x.B.Background = x.A ? (Brush)on1 : Brushes.Transparent;
+                x.B.Foreground = x.A ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x9F, 0x99, 0xB0));
+            }
         }
-        void TunMenu(Button from)
+        // 11.12: известные программы, найденные на ПК, попадают в список один раз (дальше список целиком в руках человека).
+        // Через сервер — то, что из России не работает или работает плохо; торренты — напрямую, им на сервере не место
+        static readonly string[][] KnownApps = {
+            new[] { "proxy", @"%APPDATA%\Telegram Desktop\Telegram.exe", @"%ProgramW6432%\Telegram Desktop\Telegram.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\AnthropicClaude\claude.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Programs\cursor\Cursor.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Programs\Windsurf\Windsurf.exe" },
+            new[] { "proxy", @"%APPDATA%\Spotify\Spotify.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Figma\Figma.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\slack\slack.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\Programs\signal-desktop\Signal.exe" },
+            new[] { "proxy", @"%LOCALAPPDATA%\WhatsApp\WhatsApp.exe" },
+            new[] { "direct", @"%ProgramW6432%\qBittorrent\qbittorrent.exe", @"%ProgramFiles(x86)%\qBittorrent\qbittorrent.exe" },
+            new[] { "direct", @"%APPDATA%\uTorrent\uTorrent.exe", @"%APPDATA%\uTorrent Web\utweb.exe" },
+            new[] { "direct", @"%APPDATA%\BitTorrent\BitTorrent.exe" },
+            new[] { "direct", @"%ProgramW6432%\Transmission\transmission-qt.exe" },
+            new[] { "direct", @"%ProgramW6432%\Tixati\tixati.exe" },
+        };
+        void SeedApps()
         {
-            var m = Menu(from, false);
-            var a1 = Item("Прокси — браузеры и программы с прокси Windows", "", () => { if (Tun) { OptTun.IsChecked = false; SetTun(false); } }); a1.IsChecked = !Tun; m.Items.Add(a1);
-            var a2 = Item("TUN — весь трафик компьютера (нужны права администратора)", "", () => { if (!Tun) { OptTun.IsChecked = true; SetTun(true); } }); a2.IsChecked = Tun; m.Items.Add(a2);
-            m.IsOpen = true;
+            if (shot || S.ContainsKey("appsSeed")) return; int n = 0;
+            foreach (var k in KnownApps)
+            {
+                var f = k.Skip(1).Select(Environment.ExpandEnvironmentVariables).FirstOrDefault(x => !x.Contains("%") && System.IO.File.Exists(x)); if (f == null) continue;
+                var nm = System.IO.Path.GetFileName(f);
+                if (St.L.Apps.Any(x => string.Equals(System.IO.Path.GetFileName(x.Path), nm, StringComparison.OrdinalIgnoreCase))) continue;
+                St.L.Apps.Add(new AppRule { Path = f, Name = AppName(f), Mode = k[0] }); n++;
+            }
+            S["appsSeed"] = true; SaveSettings();
+            if (n > 0) { St.Save(); Note("программы по умолчанию: добавлено " + n); }
         }
         async void SetTun(bool v)
         {
