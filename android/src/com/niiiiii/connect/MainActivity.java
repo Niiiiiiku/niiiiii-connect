@@ -12,6 +12,8 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.net.Uri;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -30,7 +32,17 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(Color.parseColor("#16141c")); getWindow().setNavigationBarColor(Color.parseColor("#16141c"));
         web = new WebView(this); web.setBackgroundColor(Color.parseColor("#16141c"));
         WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
-        web.setWebViewClient(new WebViewClient());           // ссылки не уходят наружу
+        // 11.12, аудит: в окне — только своя страница; ссылка наружу открывается в браузере, иначе чужая страница получила бы мост NC
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if ("https".equals(u.getScheme())) try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                return true;
+            }
+        });
+        s.setAllowFileAccessFromFileURLs(false); s.setAllowUniversalAccessFromFileURLs(false); s.setGeolocationEnabled(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); s.setSaveFormData(false);
+        web.setWebChromeClient(null);
         web.addJavascriptInterface(new Bridge(), "NC");
         setContentView(web);
         web.loadUrl("file:///android_asset/ui.html");

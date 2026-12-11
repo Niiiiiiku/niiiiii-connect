@@ -9,6 +9,13 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.OutputStream;
+import java.security.SecureRandom;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -33,10 +40,15 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.1.0";
+    public static final String VER = "1.1.1";
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
-    public static final int SOCKS = 10808;
+    // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
+    // иначе любое приложение на телефоне могло бы пройти через него и узнать сервер и страну выхода
+    static final SecureRandom RND = new SecureRandom();
+    public static final int SOCKS = 20000 + RND.nextInt(40000);
+    static final String SU = rnd(), SP = rnd();
+    static String rnd() { byte[] b = new byte[18]; RND.nextBytes(b); return Base64.encodeToString(b, Base64.NO_WRAP | Base64.URL_SAFE | Base64.NO_PADDING); }
 
     final File dir;
     public JSONArray subs, srvs;
@@ -394,7 +406,7 @@ public final class Core {
         JSONObject sn = new JSONObject().put("enabled", true).put("destOverride", arr("http", "tls", "quic")).put("routeOnly", true);
         c.put("inbounds", new JSONArray()
                 .put(new JSONObject().put("tag", "tun-in").put("protocol", "tun").put("settings", new JSONObject().put("name", "xray0").put("MTU", 1500)).put("sniffing", sn))
-                .put(new JSONObject().put("tag", "socks-in").put("protocol", "socks").put("listen", "127.0.0.1").put("port", SOCKS).put("settings", new JSONObject().put("udp", true).put("auth", "noauth")).put("sniffing", sn)));
+                .put(new JSONObject().put("tag", "socks-in").put("protocol", "socks").put("listen", "127.0.0.1").put("port", SOCKS).put("settings", new JSONObject().put("udp", false).put("auth", "password").put("accounts", new JSONArray().put(new JSONObject().put("user", SU).put("pass", SP)))).put("sniffing", sn)));
         c.put("log", new JSONObject().put("loglevel", "warning"));
         return c;
     }
@@ -426,12 +438,37 @@ public final class Core {
     }
     /** страна выхода через SOCKS ядра (само приложение идёт мимо VPN) */
     public JSONObject check(boolean on) throws Exception {
-        long a = System.nanoTime();
-        HttpURLConnection q = (HttpURLConnection) new URL("https://www.cloudflare.com/cdn-cgi/trace").openConnection(on ? new Proxy(Proxy.Type.SOCKS, new InetSocketAddress("127.0.0.1", SOCKS)) : Proxy.NO_PROXY);
-        q.setConnectTimeout(10000); q.setReadTimeout(10000);
-        String t; try (InputStream in = q.getInputStream()) { t = new String(readAll(in), StandardCharsets.UTF_8); }
+        long a = System.nanoTime(); String t;
+        if (!on) {
+            HttpURLConnection q = (HttpURLConnection) new URL("https://" + TRACE_HOST + "/cdn-cgi/trace").openConnection(Proxy.NO_PROXY);
+            q.setConnectTimeout(10000); q.setReadTimeout(10000);
+            try (InputStream in = q.getInputStream()) { t = new String(readAll(in), StandardCharsets.UTF_8); }
+        } else t = viaSocks();
         Matcher m = Pattern.compile("loc=(\\w+)").matcher(t);
         return new JSONObject().put("loc", m.find() ? m.group(1) : "?").put("ms", (System.nanoTime() - a) / 1000000);
+    }
+    static final String TRACE_HOST = "www.cloudflare.com";
+    /** SOCKS5 с логином и паролем (в Java нет надёжного способа передать пароль SOCKS), потом TLS с проверкой имени */
+    static String viaSocks() throws Exception {
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress("127.0.0.1", SOCKS), 5000); s.setSoTimeout(10000);
+            OutputStream o = s.getOutputStream(); DataInputStream i = new DataInputStream(s.getInputStream()); byte[] r = new byte[2];
+            o.write(new byte[]{5, 1, 2}); i.readFully(r); if (r[0] != 5 || r[1] != 2) throw new Exception("SOCKS: нет входа по паролю");
+            byte[] u = SU.getBytes(StandardCharsets.UTF_8), p = SP.getBytes(StandardCharsets.UTF_8), h = TRACE_HOST.getBytes(StandardCharsets.UTF_8);
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            b.write(1); b.write(u.length); b.write(u); b.write(p.length); b.write(p); o.write(b.toByteArray());
+            i.readFully(r); if (r[1] != 0) throw new Exception("SOCKS: пароль не принят");
+            b.reset(); b.write(new byte[]{5, 1, 0, 3}); b.write(h.length); b.write(h); b.write(443 >> 8); b.write(443 & 255); o.write(b.toByteArray());
+            byte[] rep = new byte[4]; i.readFully(rep); if (rep[1] != 0) throw new Exception("SOCKS: сервер не ответил (" + rep[1] + ")");
+            i.readFully(new byte[(rep[3] == 1 ? 4 : rep[3] == 4 ? 16 : i.readUnsignedByte()) + 2]);
+            try (SSLSocket ss = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(s, TRACE_HOST, 443, true)) {
+                SSLParameters sp = ss.getSSLParameters(); sp.setEndpointIdentificationAlgorithm("HTTPS"); ss.setSSLParameters(sp);
+                ss.startHandshake();
+                if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(TRACE_HOST, ss.getSession())) throw new Exception("TLS: чужой сертификат");
+                ss.getOutputStream().write(("GET /cdn-cgi/trace HTTP/1.1\r\nHost: " + TRACE_HOST + "\r\nUser-Agent: NiiiiiiConnect/" + VER + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                return new String(readAll(ss.getInputStream()), StandardCharsets.UTF_8);
+            }
+        }
     }
 
     // ---------- мелочи ----------

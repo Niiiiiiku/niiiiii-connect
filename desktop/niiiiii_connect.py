@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.0"
+VER = "1.1.1"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -443,7 +443,7 @@ class Core:
         # macOS: ядро от root через стандартное окно пароля; pid в файле, чтобы потом остановить
         pidf = P("tun.pid"); asset = env["XRAY_LOCATION_ASSET"]
         sh = f"XRAY_LOCATION_ASSET={q(asset)} nohup {q(xr)} run -config {q(f)} >/dev/null 2>&1 & echo $! > {q(pidf)}"
-        r = run("osascript", "-e", f'do shell script "{sh}" with administrator privileges', t=120)
+        r = run("osascript", "-e", f'do shell script "{asq(sh)}" with administrator privileges', t=120)
         if not r or r.returncode != 0: return "без прав администратора TUN не включить"
         time.sleep(1.5); s.proc = None; s.on, s.since = True, time.time(); log("включено: TUN (macOS)"); return None
 
@@ -472,6 +472,7 @@ class Core:
 
 
 def q(s): return "'" + s.replace("'", "'\\''") + "'"
+def asq(s): return s.replace("\\", "\\\\").replace('"', '\\"')        # строка внутри кавычек AppleScript
 
 
 def srvkey(x): return x["sub"] + "|" + x["name"]
@@ -528,13 +529,17 @@ class H(BaseHTTPRequestHandler):
         s.send_response(code); s.send_header("Content-Type", ctype); s.send_header("Cache-Control", "no-store")
         s.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; img-src 'self' data:"); s.end_headers(); s.wfile.write(b)
 
+    def host_ok(s):     # 11.12, аудит: защита от подмены DNS (чужой сайт на 127.0.0.1) — только свой адрес
+        return s.headers.get("Host") in (f"127.0.0.1:{s.server.server_port}", f"localhost:{s.server.server_port}")
+
     def do_GET(s):
         u = urllib.parse.urlsplit(s.path)
+        if not s.host_ok(): return s.send(403, {"err": "нет доступа"})
         if u.path == "/" and urllib.parse.parse_qs(u.query).get("k", [""])[0] == TOKEN: return s.send(200, PAGE.replace("%TOKEN%", TOKEN).encode(), "text/html; charset=utf-8")
         s.send(404, {"err": "нет"})
 
     def do_POST(s):
-        if s.headers.get("X-Key") != TOKEN or s.headers.get("Origin") not in (None, f"http://127.0.0.1:{s.server.server_port}"): return s.send(403, {"err": "нет доступа"})
+        if not s.host_ok() or not secrets.compare_digest(s.headers.get("X-Key") or "", TOKEN) or s.headers.get("Origin") not in (None, f"http://127.0.0.1:{s.server.server_port}", f"http://localhost:{s.server.server_port}"): return s.send(403, {"err": "нет доступа"})
         try: a = json.loads(s.rfile.read(int(s.headers.get("Content-Length") or 0)) or b"{}")
         except ValueError: a = {}
         p = urllib.parse.urlsplit(s.path).path; err = None

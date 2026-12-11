@@ -33,8 +33,18 @@ cp "$SRC/niiiiii_connect.py" "$SRC/ui.html" "$APP/"
 if [ ! -x "$BIN/xray" ] || ! "$BIN/xray" version 2>/dev/null | grep -q "Xray $XRAY_VER"; then
   T=$(mktemp -d); U="https://github.com/XTLS/Xray-core/releases/download/v$XRAY_VER/Xray-$PKG.zip"
   echo "Скачиваю ядро Xray $XRAY_VER ($PKG)…"
-  curl -fsSL -o "$T/x.zip" "$U"; curl -fsSL -o "$T/x.dgst" "$U.dgst"
+  curl -fsSL --proto =https -o "$T/x.zip" "$U"; curl -fsSL --proto =https -o "$T/x.dgst" "$U.dgst"
   WANT=$(grep -i 'SHA2-256' "$T/x.dgst" | head -1 | awk '{print $NF}')
+  # 11.12, аудит: суммы закреплены в установщике — подмена файла и .dgst на странице выпуска не пройдёт
+  case "$XRAY_VER/$PKG" in
+    26.11.9/linux-64) PIN=b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82 ;;
+    26.11.9/linux-arm64-v8a) PIN=64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be ;;
+    26.11.9/linux-arm32-v7a) PIN=19c51e08a6562705fb1cb032a84fd87df21d7e27b194f035be7e754dbe3a97b3 ;;
+    26.11.9/macos-64) PIN=488963e676e06f5e48547f9dd38116aaca8de4234959b4272ae8f284e658dfd0 ;;
+    26.11.9/macos-arm64-v8a) PIN=233f0c66681cd0726f81a6b2b6ed6a5710869e312047b522e46ed53035bebd26 ;;
+    *) PIN=$WANT ;;
+  esac
+  [ "$WANT" = "$PIN" ] || WANT=
   if command -v sha256sum >/dev/null; then GOT=$(sha256sum "$T/x.zip" | awk '{print $1}'); else GOT=$(shasum -a 256 "$T/x.zip" | awk '{print $1}'); fi
   [ -n "$WANT" ] && [ "$WANT" = "$GOT" ] || { echo "Контрольная сумма ядра не совпала — установка остановлена"; rm -rf "$T"; exit 1; }
   python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2], ["xray", "geoip.dat", "geosite.dat"])' "$T/x.zip" "$T/x"
