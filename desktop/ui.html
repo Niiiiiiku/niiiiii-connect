@@ -33,6 +33,7 @@ h1{font-size:18px;font-weight:600;margin:0;flex:1;white-space:nowrap;overflow:hi
 .sec{display:flex;align-items:center;justify-content:space-between;color:var(--mut);margin:12px 2px 4px;flex-shrink:0;min-height:38px}.sec>span{display:flex;align-items:center;gap:2px}
 .lk{color:var(--acc);background:none;border:0;cursor:pointer;padding:8px 2px 8px 8px;white-space:nowrap}
 .grp{color:var(--mut);font-size:13px;font-weight:600;margin:12px 4px 8px}.grp:first-child{margin-top:2px}
+.grp.mg{display:flex;align-items:center;gap:6px;margin-bottom:4px}.grp.mg span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.grp.mg small{font-weight:400;font-size:12px}.grp.mg .ib{width:34px;height:34px}
 .srv{display:flex;align-items:center;gap:16px;background:var(--card);border:1.5px solid transparent;border-radius:12px;padding:11px 18px;margin-bottom:8px;cursor:pointer;transition:background .15s}
 .srv:hover{background:var(--card2)}.srv.sel{border-color:var(--selb);background:var(--sel)}
 .srv>div{flex:1;min-width:0}.srv b{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.srv small{color:var(--mut);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
@@ -99,7 +100,8 @@ pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consola
   <div class="tabs" id="rtTabs"><button data-t="sites" class="on">Сайты</button><button data-t="apps">Программы</button></div>
   <div class="scroll" id="rtSites">
    <div class="card"><h3>Что идёт через сервер</h3><div class="seg3" id="segMode"><button data-v="sub">По подписке</button><button data-v="split">Заблокированное</button><button data-v="global">Весь трафик</button></div><p class="m" id="modeHint"></p></div>
-   <div class="card"><h3>Свои правила</h3><p class="m">Важнее правил подписки. Один адрес в строке.</p><div class="seg3" id="segRule"><button data-v="proxy" class="on">Через сервер</button><button data-v="direct">Напрямую</button><button data-v="block">Блокировать</button></div>
+   <div class="card"><h3>Свои правила</h3><p class="m">Работают в любом режиме и важнее правил подписки. Выберите список и впишите адреса.</p><div class="seg3" id="segRule"><button data-v="proxy" class="on">Через сервер</button><button data-v="direct">Напрямую</button><button data-v="block">Блокировать</button></div>
+    <p class="m" id="ruleHint" style="margin:8px 2px 0"></p><p class="m" style="margin:4px 2px 8px;font-size:12px">example.com — сайт со всеми поддоменами · geosite:youtube — готовый список сайтов · 91.108.4.0/22 — IP-адреса. По одному в строке.</p>
     <textarea id="rules" spellcheck="false" placeholder="example.com&#10;geosite:youtube&#10;geoip:telegram&#10;91.108.4.0/22"></textarea>
     <div style="display:flex;align-items:center;gap:10px;margin-top:10px"><span class="cnt" id="rcnt"></span><button class="pri" onclick="saveRules()">Сохранить</button></div></div>
   </div>
@@ -221,8 +223,28 @@ async function migrate(){const x=S.srvs.find(y=>y.key==S.line),t=x&&twin(x);if(!
  const on=S.on;busy=on;await api("select",{key:t.key});if(S.set.mode!="global")await api("set",{mode:"global"});busy=false;migrating=false;draw();toast("Строгие копии убраны из списка: выбран «"+split(t.name).name+"» и режим «Весь трафик»")}
 function srvHtml(x,sel){return '<div class="srv'+(sel&&x.key==sel.key?" sel":"")+'" data-k="'+esc(x.key)+'">'+flag(x.code)+"<div><b>"+esc(x.name)+"</b><small>"+esc(x.hint)+'</small></div><span class="ms '+pingCls(x.ping)+'">'+pingTxt(x)+"</span></div>"}
 function selFirst(ls,sel){if(!sel)return ls;const g=ls.filter(x=>x.group==sel.group);return g.filter(x=>x.key==sel.key).concat(g.filter(x=>x.key!=sel.key),ls.filter(x=>x.group!=sel.group))}
-function listHtml(ls,sel){ls=selFirst(ls,sel);let h="",g=null;for(const x of ls){if(x.group!==g){g=x.group;h+='<div class="grp">'+esc(g)+"</div>"}h+=srvHtml(x,sel)}return h}
-function bind(el){el.querySelectorAll(".srv").forEach(e=>e.onclick=()=>pick(e.dataset.k))}
+function listHtml(ls,sel,mg){ls=selFirst(ls,sel);let h="",g=null;for(const x of ls){if(x.group!==g){g=x.group;h+=mg?grpHtml(x):'<div class="grp">'+esc(g)+"</div>"}h+=srvHtml(x,sel)}return h}
+// 12.12 (владелец: «добавить управление подписками и серверами в все серверы»): у подписки в списке — «⋯» (обновить, кабинет, удалить),
+// у сервера — меню по правой кнопке или долгому нажатию (подключиться, удалить свой сервер)
+function grpHtml(x){const sb=S.subs.find(s=>s.id==x.sub)||{},n=x.sub=="manual";let t=n?"свои серверы":sb.error?"не обновилась":sb.updated?"обновлена "+ago(sb.updated):"";
+ return '<div class="grp mg"><span>'+esc(x.group)+(t?' <small>· '+esc(t)+"</small>":"")+'</span><button class="ib" title="Управление" data-sm="'+esc(x.sub)+'"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button></div>'}
+function popMenu(b,items){const m=$("menu");m.innerHTML=items.map((a,i)=>'<button data-i="'+i+'"'+(a[2]?' style="color:var(--bad)"':"")+">"+esc(a[0])+(a[3]?"<small>"+esc(a[3])+"</small>":"")+"</button>").join("");m.classList.add("open");
+ const r=b.getBoundingClientRect?b.getBoundingClientRect():{left:b.x,top:b.y,bottom:b.y};m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8))+"px";m.style.top=(r.bottom+m.offsetHeight+8<innerHeight?r.bottom+4:Math.max(8,r.top-m.offsetHeight-4))+"px";
+ m.querySelectorAll("button").forEach(x=>x.onclick=e=>{e.stopPropagation();closeMenu();items[+x.dataset.i][1]()})}
+function subMenu(b,id){const sb=S.subs.find(s=>s.id==id)||{},it=[];
+ if(id=="manual"){it.push(["Добавить серверы",()=>openAdd()]);it.push(["Удалить все свои серверы",()=>rm(id,"Удалить все свои серверы?"),1])}
+ else{it.push(["Обновить",async()=>{toast("Обновляю…");const j=await api("update",{id});if(!j.err)toast("Подписка обновлена");draw()},0,sb.updated?"обновлена "+ago(sb.updated):""]);
+  if(/^https:\/\//.test(sb.web||""))it.push(["Кабинет",()=>window.open(sb.web,"_blank","noopener")]);if(/^https:\/\//.test(sb.support||""))it.push(["Поддержка",()=>window.open(sb.support,"_blank","noopener")]);
+  it.push(["Удалить подписку",()=>rm(id),1,"вместе с её серверами"])}
+ popMenu(b,it)}
+function srvMenu(pt,k){const x=lines().find(y=>y.key==k);if(!x)return;const it=[[S.line==k?(S.on?"Подключено":"Выбран"):"Выбрать",()=>pick(k)],["Проверить пинг",()=>ping()]];
+ if(x.sub=="manual")it.push(["Удалить сервер",async()=>{if(confirm("Удалить сервер «"+x.name+"»?")){await api("rmsrv",{key:k});draw()}},1]);else it.push(["Управление подпиской…",()=>subMenu(pt,x.sub),0,"сервер приходит из подписки «"+x.group+"»"]);
+ popMenu(pt,it)}
+function bind(el){el.querySelectorAll(".srv").forEach(e=>e.onclick=()=>{if(e._lp){e._lp=0;return}pick(e.dataset.k)})}
+function bindMg(el){el.querySelectorAll("[data-sm]").forEach(b=>b.onclick=e=>{e.stopPropagation();subMenu(b,b.dataset.sm)});
+ el.querySelectorAll(".srv").forEach(e=>{const k=e.dataset.k;let t=null;e.oncontextmenu=v=>{v.preventDefault();srvMenu({x:v.clientX,y:v.clientY},k)};
+  e.addEventListener("touchstart",v=>{const p=v.touches[0];t=setTimeout(()=>{e._lp=1;srvMenu({x:p.clientX,y:p.clientY},k)},550)},{passive:true});
+  ["touchend","touchmove","touchcancel"].forEach(n=>e.addEventListener(n,()=>clearTimeout(t),{passive:true}))})}
 function cur(){const L=lines();return L.find(x=>x.key==S.line)||L[0]}
 // 11.12, 1.1.10: обновление. Android: APK скачивается сам на Wi‑Fi, ставит человек; Linux/macOS: файлы уже заменены — нужен перезапуск
 function updB(){const el=$("updb"),u=S.upd||{};if(!u.ver){el.hidden=true;return}
@@ -271,7 +293,7 @@ function modeMenu(b){const m=$("menu"),c=S.set.mode||"sub";
  m.classList.add("open");const r=b.getBoundingClientRect();m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8))+"px";m.style.top=Math.max(8,r.top-m.offsetHeight-8)+"px";
  m.querySelectorAll("button").forEach(x=>x.onclick=()=>{closeMenu();setMode(x.dataset.v)})}
 function closeMenu(){$("menu").classList.remove("open")}
-document.addEventListener("click",e=>{if(!e.target.closest("#menu")&&!e.target.closest("#cMode"))closeMenu()});
+document.addEventListener("click",e=>{if(!e.target.closest("#menu")&&!e.target.closest("#cMode")&&!e.target.closest("[data-sm]"))closeMenu()});
 async function setMode(v){if(v==S.set.mode)return;const on=S.on;busy=on;draw();const j=await api("set",{mode:v});busy=false;draw();if(on&&!j.err)check()}
 $("segTun").querySelectorAll("button").forEach(b=>b.onclick=async()=>{const v=b.dataset.v=="1";if(v==!!S.set.tun)return;const on=S.on;busy=on;draw();const j=await api("set",{tun:v});busy=false;draw();
  if(!j.err)toast(v?"TUN: весь трафик компьютера":"Прокси: браузеры и программы с прокси системы");if(on&&!j.err)check()});
@@ -288,11 +310,11 @@ function chart(){const c=$("chart"),w=c.clientWidth||300,h=34,n=HD.length;if(n<2
 // ---------- все серверы ----------
 function drawAll(){if(!S)return;const q=$("q").value.trim().toLowerCase(),sel=cur();
  const L=lines().filter(x=>!q||(x.name+" "+x.hint+" "+x.group+" "+country(x.code)).toLowerCase().includes(q)),A=$("all");
- A.innerHTML=L.length?listHtml(L,sel):'<p class="m" style="margin:8px 4px">'+(S.srvs.length?"Ничего не найдено.":"Серверов пока нет.")+"</p>";bind(A)}
+ A.innerHTML=L.length?listHtml(L,sel,1)+'<p class="m" style="margin:10px 4px 14px;font-size:12px">«⋯» у подписки — обновить, кабинет или удалить. Правая кнопка или долгое нажатие на сервере — его меню.</p>':'<p class="m" style="margin:8px 4px">'+(S.srvs.length?"Ничего не найдено.":"Серверов пока нет.")+"</p>";bind(A);bindMg(A)}
 // ---------- маршруты ----------
-const MH={sub:"Действуют правила подписки: обычно российские сайты и игры идут напрямую, остальное — через сервер.",split:"Через сервер — только заблокированные сайты из списков подписки, остальное напрямую.",global:"Всё через сервер, кроме локальной сети."};
+const MH={sub:"Рекомендуем. Российские сайты, банки и игры идут напрямую, остальное — через сервер. Списки задаёт подписка и обновляет сама.",split:"Через сервер — только сайты и сервисы, заблокированные в России. Всё остальное, и зарубежное тоже, — напрямую. Если нужный сайт не открывается, впишите его ниже в список «Через сервер».",global:"Всё через сервер, кроме домашней сети. Выбирайте, если сайт не открывается в других режимах. Российские сайты тоже пойдут через сервер, и некоторые банки могут не пустить."},RH={proxy:"Эти сайты всегда идут через сервер, в любом режиме.",direct:"Эти сайты всегда идут мимо сервера, в любом режиме. Например, банк или сайт, который не пускает из-за границы.",block:"Эти адреса не откроются совсем. Например, реклама."};     // 12.12: владелец — «по маршрутам непонятно»
 function drawRoutes(){if(!S)return;$("segMode").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v==(S.set.mode||"sub")));$("modeHint").textContent=MH[S.set.mode||"sub"];
- if(rulesDraft==null)rulesDraft=Object.assign({},S.set.rules||{});$("segRule").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v==ruleT));$("rules").value=rulesDraft[ruleT]||"";cnt();
+ if(rulesDraft==null)rulesDraft=Object.assign({},S.set.rules||{});$("segRule").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v==ruleT));$("rules").value=rulesDraft[ruleT]||"";$("ruleHint").textContent=RH[ruleT];cnt();
  $("rtTabs").style.display=AND()?"":"none";if(!AND())tab("rt","sites")}
 function cnt(){const n=k=>(rulesDraft[k]||"").split("\n").map(s=>s.trim()).filter(s=>s&&!s.startsWith("#")).length;$("rcnt").textContent="Через сервер: "+n("proxy")+" · напрямую: "+n("direct")+" · блокировать: "+n("block")}
 $("rules").oninput=()=>{rulesDraft[ruleT]=$("rules").value;cnt()};
@@ -342,7 +364,7 @@ async function paste(){let t="";try{if(window.NC)t=(await call("clip")).clip||""
 async function add(){const t=$("addText").value.trim();if(!t){toast("Вставьте ссылку",true);return}$("addBtn").disabled=true;toast("Добавляю…");const j=await api("add",{text:t});$("addBtn").disabled=false;
  if(!j.err){closeAll();$("addText").value="";toast("Добавлено")}draw()}
 async function upd(){toast("Обновляю подписки…");const j=await api("update");if(!j.err)toast("Подписки обновлены");draw()}
-async function rm(id){if(confirm("Удалить подписку и её серверы?")){await api("remove",{id});draw()}}
+async function rm(id,q){if(confirm(q||"Удалить подписку и её серверы?")){await api("remove",{id});draw()}}
 async function quit(){if(confirm("Отключиться и выйти?")){await api("quit");document.body.innerHTML='<p style="margin:40px;color:#9f99b0">Niiiiii Connect закрыта. Окно можно закрыть.</p>'}}
 head();
 api("state").then(()=>{if(!S)return;lastOn=S.on;draw();check()});

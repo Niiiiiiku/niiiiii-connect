@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.1.13";
+    public static final String VER = "1.1.14";
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
     // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
@@ -177,6 +177,27 @@ public final class Core {
         for (int i = 0; i < srvs.length(); i++) { JSONObject s = srvs.optJSONObject(i); if (sub.equals(s.optString("sub"))) h.add(s.optString("name")); }
         return h;
     }
+    /** 12.12 (владелец: «почему он сам не обновляет при подключении или каждый час»): подписки обновляются сами, как в Windows —
+     *  раз в profile-update-interval часов (сервер шлёт 1), без заголовка раз в 12; после неудачи не чаще раза в 10 минут.
+     *  Зовут: открытие программы, подключение (fresh — подписке старше 10 минут) и фоновый обход раз в 10 минут, пока программа в памяти.
+     *  0 — ничего, 1 — обновилось, 2 — у выбранного сервера сменился ключ или адрес: переподключиться */
+    public int updateDue() { return updateDue(false); }
+    public synchronized int updateDue(boolean fresh) {
+        boolean any = false; long now = System.currentTimeMillis();
+        JSONObject cur = server(set.optString("line")); String before = cur == null ? null : cur.toString();
+        try {
+            for (int i = 0; i < subs.length(); i++) {
+                JSONObject s = subs.getJSONObject(i); if (MANUAL.equals(s.optString("id")) || s.optString("url").isEmpty()) continue;
+                long every = fresh ? 600_000L : 3600_000L * (s.optInt("hours", 0) > 0 ? s.optInt("hours") : 12);
+                if (now - s.optLong("updated", 0) < every || now - s.optLong("tried", 0) < 600_000L) continue;
+                s.put("tried", now); if (update(s) == null) any = true;
+            }
+        } catch (Exception e) { note("автообновление подписок: " + e.getMessage()); }
+        if (!any) return 0;
+        note("подписки обновлены сами");
+        JSONObject now2 = server(set.optString("line"));
+        return before != null && (now2 == null || !now2.toString().equals(before)) ? 2 : 1;
+    }
     public String updateAll() throws JSONException {
         String err = null;
         for (int i = 0; i < subs.length(); i++) { String e = update(subs.getJSONObject(i)); if (err == null) err = e; }
@@ -201,6 +222,7 @@ public final class Core {
         JSONArray list = parse(s.getString("id"), body);
         if (list.length() == 0) { s.put("error", "в ответе нет серверов"); save(); return s.getString("error"); }
         String t = hdr(h, "profile-title"); if (!t.isEmpty()) s.put("name", t);
+        try { s.put("hours", Integer.parseInt(hdr(h, "profile-update-interval").trim())); } catch (Exception ignored) { }   // 12.12
         String ui = hdr(h, "subscription-userinfo");
         for (String k : new String[]{"upload", "download", "total", "expire"}) { Matcher m = Pattern.compile(k + "\\s*=\\s*(\\d+)").matcher(ui); s.put(k, m.find() ? Long.parseLong(m.group(1)) : 0); }
         s.put("web", hdr(h, "profile-web-page-url")); s.put("support", hdr(h, "support-url"));
@@ -224,6 +246,12 @@ public final class Core {
                 return v;
             }
         return "";
+    }
+    /** 12.12: удалить один свой сервер (из подписки сервер не удаляется — вернётся при обновлении) */
+    public synchronized void removeSrv(String k) throws JSONException {
+        JSONArray b = new JSONArray();
+        for (int i = 0; i < srvs.length(); i++) { JSONObject s = srvs.getJSONObject(i); if (!(MANUAL.equals(s.optString("sub")) && key(s).equals(k))) b.put(s); }
+        srvs = b; JSONObject m = sub(MANUAL); if (m != null) m.put("count", names(MANUAL).size()); save();
     }
     public synchronized void remove(String id) throws JSONException {
         JSONArray a = new JSONArray(), b = new JSONArray();

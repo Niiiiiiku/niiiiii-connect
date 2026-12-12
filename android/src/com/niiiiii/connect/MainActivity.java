@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
     WebView web; Core core; final ExecutorService pool = Executors.newCachedThreadPool(); final Handler ui = new Handler(Looper.getMainLooper());
     String pendingId; boolean wantOn; volatile String deep; volatile JSONArray appsCache;
     // 11.12, 1.1.10: обновление — {ver, ready, busy, err}; APK скачивается сам на Wi‑Fi, ставит человек (так требует Android)
-    static final String REPO = "Niiiiiiku/niiiiii-connect"; static volatile JSONObject upd = new JSONObject(); static volatile long updChecked; static volatile String updErr;
+    static final String REPO = "Niiiiiiku/niiiiii-connect"; static volatile JSONObject upd = new JSONObject(); static volatile long updChecked; static volatile String updErr; static volatile boolean subLoop;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -46,6 +46,8 @@ public class MainActivity extends Activity {
                 if ("https".equals(u.getScheme())) try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
                 return true;
             }
+            // 12.12 (владелец: «на андроиде тоже подобное было»): Android во сне выгружает отрисовщик страницы — без этого окно оставалось пустым
+            @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) { core.note("страница программы выгружена системой — открываю заново"); recreate(); return true; }
         });
         s.setAllowFileAccessFromFileURLs(false); s.setAllowUniversalAccessFromFileURLs(false); s.setGeolocationEnabled(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); s.setSaveFormData(false);
@@ -56,6 +58,8 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         pool.submit(core::pingAll);
         pool.submit(() -> updCheck(false));
+        if (!subLoop) { subLoop = true; new Thread(() -> { while (true) { subAuto(false);
+            try { Thread.sleep(600_000L); } catch (InterruptedException e) { return; } } }, "sub-auto").start(); }   // 12.12: подписки сами раз в час (Core.updateDue)
         deep = deepUrl(getIntent());
         // «Подключаться при запуске»: разрешение на VPN уже дано — включаем сразу
         if (core.set.optBoolean("auto") && !NcVpn.on && core.srvs.length() > 0 && VpnService.prepare(this) == null) { Core.note("автоподключение"); startVpn(); }
@@ -99,7 +103,8 @@ public class MainActivity extends Activity {
         switch (p) {
             case "state": break;
             case "add": err = core.add(a.optString("text")); core.pingAll(); break;
-            case "update": err = core.updateAll(); core.pingAll(); break;
+            case "update": if (a.optString("id").isEmpty()) err = core.updateAll(); else { JSONObject sb = core.sub(a.optString("id")); if (sb != null) err = core.update(sb); } core.pingAll(); break;   // 12.12: и одна подписка
+            case "rmsrv": core.removeSrv(a.optString("key")); break;
             case "remove": core.remove(a.optString("id")); break;
             case "ping": core.pingAll(); break;
             case "stats": {
@@ -136,7 +141,7 @@ public class MainActivity extends Activity {
             case "connect":
                 Intent prep = VpnService.prepare(this);
                 if (prep != null) { pendingId = id; ui.post(() -> startActivityForResult(prep, 7)); return null; }   // ответ — после разрешения
-                startVpn(); err = waitOn(); break;
+                startVpn(); err = waitOn(); pool.submit(() -> subAuto(true)); break;     // 12.12: и подписку свежей, вдруг ключ сменился
             case "disconnect": startService(new Intent(this, NcVpn.class).setAction(NcVpn.STOP)); for (int i = 0; i < 30 && NcVpn.on; i++) Thread.sleep(100); break;
             case "set": {
                 String md = a.optString("mode"); if (md.equals("sub") || md.equals("split") || md.equals("global")) core.set.put("mode", md);
@@ -261,7 +266,19 @@ public class MainActivity extends Activity {
             ui.post(() -> web.evaluateJavascript("api('state').then(draw)", null));
         } catch (Exception e) { updErr = String.valueOf(e.getMessage()); Core.note("проверка обновлений: " + e.getMessage()); }
     }
-    @Override protected void onResume() { super.onResume(); if (core != null) pool.submit(() -> updCheck(false)); }
+    @Override protected void onResume() {
+        super.onResume(); if (core != null) pool.submit(() -> { updCheck(false); subAuto(false); });
+        // 12.12: страница не отвечает после сна — загрузить заново (иначе пустое окно до перезапуска)
+        if (web != null) { final boolean[] ok = {false}; web.evaluateJavascript("typeof draw", r -> ok[0] = true);
+            ui.postDelayed(() -> { if (!ok[0] && web != null) { core.note("страница не ответила после сна — перезагружаю"); web.reload(); } }, 2500); }
+    }
+
+    /** 12.12: обновить подписки, срок которых вышел (fresh — при подключении, старше 10 минут); сменился ключ выбранного сервера — переподключить */
+    void subAuto(boolean fresh) {
+        int r = core.updateDue(fresh); if (r == 0) return;
+        if (r == 2 && NcVpn.on) { core.note("сервер в подписке изменился — переподключаю"); startService(new Intent(this, NcVpn.class).setAction(NcVpn.START)); }
+        core.pingAll(); ui.post(() -> { if (web != null) web.evaluateJavascript("api('state').then(draw)", null); });
+    }
     void updDownload(String v) throws Exception {
         String name = "NiiiiiiConnect-" + v + ".apk", base = "https://github.com/" + REPO + "/releases/download/v" + v + "/";
         java.util.regex.Matcher w = java.util.regex.Pattern.compile("([0-9a-f]{64})\\s+\\*?" + java.util.regex.Pattern.quote(name)).matcher(new String(httpGet(base + "SHA256SUMS.txt", 1 << 16), "UTF-8"));

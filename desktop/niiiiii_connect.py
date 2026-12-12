@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.13"
+VER = "1.1.14"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -237,6 +237,7 @@ class Store:
                 except ValueError: pass
             return v
         if hdr("profile-title"): sb["name"] = hdr("profile-title")
+        if hdr("profile-update-interval").isdigit(): sb["hours"] = int(hdr("profile-update-interval"))     # 12.12
         ui = h.get("subscription-userinfo") or ""
         for k in ("upload", "download", "total", "expire"):
             m = re.search(k + r"\s*=\s*(\d+)", ui); sb[k] = int(m[1]) if m else 0
@@ -622,6 +623,36 @@ def upd_check(force=False):
     return None
 
 
+SUBL = threading.Lock()
+
+
+def sub_due(fresh=False):
+    """12.12 (владелец: «почему он сам не обновляет при подключении или каждый час»): подписки обновляются сами, как в Windows —
+    раз в profile-update-interval часов (сервер шлёт 1), без заголовка раз в 12; при подключении (fresh) — если старше 10 минут;
+    после неудачи не чаще раза в 10 минут. Сменился ключ или адрес выбранного сервера при включённом подключении — переподключает"""
+    with SUBL:
+        cur = lambda: next((json.dumps(x, sort_keys=True) for x in ST.srvs if srvkey(x) == ST.set.get("line")), None)
+        before, now_, got = cur(), now(), False
+        for sb in list(ST.subs):
+            if sb.get("id") == MANUAL or not sb.get("url"): continue
+            every = 600e3 if fresh else 3600e3 * (sb.get("hours") or 12)
+            if now_ - (sb.get("updated") or 0) < every or now_ - (sb.get("tried") or 0) < 600e3: continue
+            sb["tried"] = now_
+            if ST.update(sb) is None: got = True
+        if not got: return
+        log("подписки обновлены сами")
+        if CORE.on and before is not None and cur() != before: log("сервер в подписке изменился — переподключаю"); CORE.connect(ST.set.get("line"))
+    threading.Thread(target=ping_all, daemon=True).start()
+
+
+def sub_loop():
+    time.sleep(20)
+    while True:
+        try: sub_due()
+        except Exception as e: log(f"автообновление подписок: {e}")
+        time.sleep(600)
+
+
 def upd_loop():
     time.sleep(30)
     while True:
@@ -676,14 +707,21 @@ class H(BaseHTTPRequestHandler):
         elif p == "/api/add": err = ST.add(str(a.get("text", ""))); threading.Thread(target=ping_all, daemon=True).start()
         elif p == "/api/upd": err = upd_check(True)
         elif p == "/api/update":
-            for sb in list(ST.subs): e = ST.update(sb); err = err or e
+            for sb in list(ST.subs):
+                if a.get("id") and sb["id"] != a.get("id"): continue          # 12.12: одна подписка из «Все серверы»
+                e = ST.update(sb); err = err or e
             threading.Thread(target=ping_all, daemon=True).start()
         elif p == "/api/remove": ST.remove(str(a.get("id")))
+        elif p == "/api/rmsrv":                                                  # 12.12: свой сервер по одному (из подписки — только всю подписку)
+            with ST.lock: ST.srvs = [x for x in ST.srvs if not (x["sub"] == MANUAL and srvkey(x) == str(a.get("key")))]
+            ST.save()
         elif p == "/api/ping": ping_all()
         elif p == "/api/select":
             ST.set["line"] = str(a.get("key")); ST.save()
             if CORE.on: err = CORE.connect(ST.set["line"])
-        elif p == "/api/connect": err = CORE.connect()
+        elif p == "/api/connect":
+            err = CORE.connect()
+            if not err: threading.Thread(target=sub_due, args=(True,), daemon=True).start()     # 12.12: и подписку свежей, вдруг ключ сменился
         elif p == "/api/disconnect": CORE.disconnect()
         elif p == "/api/set":
             if a.get("mode") in ("sub", "split", "global"): ST.set["mode"] = a["mode"]
@@ -753,7 +791,7 @@ def main():
     url = f"http://127.0.0.1:{prt}/?k={TOKEN}"; log("окно:", f"127.0.0.1:{prt}")
     print("Niiiiii Connect:", url, flush=True)
     threading.Thread(target=ping_all, daemon=True).start()
-    threading.Thread(target=upd_loop, daemon=True).start()
+    threading.Thread(target=upd_loop, daemon=True).start(); threading.Thread(target=sub_loop, daemon=True).start()
     if (ST.set.get("auto") or "--connect" in a) and ST.srvs: threading.Thread(target=lambda: log("автоподключение:", CORE.connect() or "ок"), daemon=True).start()
     if "--no-browser" not in a: threading.Timer(0.4, open_window, [url]).start()
     try: srv.serve_forever()

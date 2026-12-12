@@ -622,7 +622,9 @@
                   </Setter.Value></Setter></Style>
                 </GroupStyle.ContainerStyle>
                 <GroupStyle.HeaderTemplate>
-                  <DataTemplate><TextBlock Text="{Binding Name}" Foreground="#9F99B0" FontSize="12" FontWeight="SemiBold" Margin="2,0,0,8"/></DataTemplate>
+                  <DataTemplate><Grid Margin="2,0,0,4"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Name}" Foreground="#9F99B0" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <Button Grid.Column="1" Uid="grpmore" Tag="{Binding Name}" Style="{StaticResource Ico}" Content="&#xE712;" ToolTip="Обновить, кабинет или удалить подписку"/></Grid></DataTemplate>
                 </GroupStyle.HeaderTemplate>
               </GroupStyle>
             </ListBox.GroupStyle>
@@ -725,10 +727,10 @@
             </Border>
             <Border Grid.Row="1" Style="{StaticResource Card}">
               <Grid>
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <StackPanel Margin="0,0,0,10">
                   <TextBlock Text="Свои правила" FontWeight="SemiBold" FontSize="14"/>
-                  <TextBlock Style="{StaticResource Cap}" Margin="0,3,0,0" Text="Важнее правил подписки. Один адрес в строке."/>
+                  <TextBlock Style="{StaticResource Cap}" Margin="0,3,0,0" TextWrapping="Wrap" Text="Работают в любом режиме и важнее правил подписки. Выберите список и впишите адреса."/>
                 </StackPanel>
                 <Border Grid.Row="1" Style="{StaticResource SegBox}" Margin="0,0,0,10">
                   <UniformGrid Rows="1">
@@ -737,10 +739,12 @@
                     <RadioButton x:Name="ListBlock" Style="{StaticResource Seg}" GroupName="list" Content="Блокировать"/>
                   </UniformGrid>
                 </Border>
-                <TextBox x:Name="ListText" Grid.Row="2" Style="{StaticResource Field}" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top"
+                <StackPanel Grid.Row="2" Margin="2,0,0,8"><TextBlock x:Name="ListAbout" Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="17"/>
+                  <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="16" FontSize="11.5" Margin="0,3,0,0" Text="example.com — сайт со всеми поддоменами · geosite:youtube — готовый список сайтов · 91.108.4.0/22 — IP-адреса. По одному в строке."/></StackPanel>
+                <TextBox x:Name="ListText" Grid.Row="3" Style="{StaticResource Field}" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top"
                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12.5"
                          Tag="example.com&#x0a;geosite:youtube&#x0a;geoip:telegram&#x0a;91.108.4.0/22"/>
-                <Grid Grid.Row="3" Margin="0,10,0,0">
+                <Grid Grid.Row="4" Margin="0,10,0,0">
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <TextBlock x:Name="ListHint" Style="{StaticResource Cap}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="2,0,10,0"/>
                   <Button x:Name="ListSave" Grid.Column="1" Style="{StaticResource Pri}" Content="Сохранить"/>

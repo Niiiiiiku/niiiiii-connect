@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.13.0")]
+[assembly: AssemblyVersion("1.1.14.0")]
 
 namespace NiiiiiiGame
 {
@@ -496,6 +496,12 @@ namespace NiiiiiiGame
             // при каждом показе и разворачивании окно заново накладывает подложку и перерисовывается (сдвиг ширины на 1 пиксель пересоздаёт картинку)
             W.IsVisibleChanged += (s, e) => { if (W.IsVisible) Repaint(acrylic); };
             W.StateChanged += (s, e) => { if (W.WindowState != WindowState.Minimized && W.IsVisible) Repaint(acrylic); };
+            // 12.12 (владелец: «после сна снова окно прозрачное, надо заново открывать через трей»): окно, открытое во время сна, блокировки
+            // или смены экрана, видеокарта теряет, а показа заново нет — перерисовываем, как при открытии из значка: сразу, через 2 и 6 секунд
+            Action wake = () => { foreach (var ms in new[] { 300, 2000, 6000 }) Task.Delay(ms).ContinueWith(_ => Repaint(acrylic)); };
+            Microsoft.Win32.SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) wake(); };
+            Microsoft.Win32.SystemEvents.SessionSwitch += (s, e) => { if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock || e.Reason == Microsoft.Win32.SessionSwitchReason.ConsoleConnect) wake(); };
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (s, e) => wake();
             var wa = SystemParameters.WorkArea; if (W.Height > wa.Height - 12) W.Height = Math.Max(W.MinHeight, wa.Height - 12);
             F<TextBlock>("VerText").Text = "Версия " + Assembly.GetExecutingAssembly().GetName().Version.ToString(3) + " · ядро Xray " + XrayVer();
 
@@ -529,6 +535,9 @@ namespace NiiiiiiGame
             ReloadBtn.Click += (s, e) => UpdateSubs(true, null);
             F<Button>("AllBtn").Click += (s, e) => Go(PageLines);
             F<Button>("SubsBtn").Click += (s, e) => { Go(PageSubs); prevLines = true; };
+            // 12.12 (владелец: «добавить управление подписками и серверами в все серверы»): «⋯» у подписки и правая кнопка на сервере
+            LinesList.AddHandler(Button.ClickEvent, new RoutedEventHandler((s, e) => { var b = e.OriginalSource as Button; if (b != null && b.Uid == "grpmore") { e.Handled = true; GroupMenu(b, b.Tag as string); } }));
+            LinesList.PreviewMouseRightButtonUp += (s, e) => { var it = ItemsControl.ContainerFromElement(LinesList, e.OriginalSource as DependencyObject) as ListBoxItem; if (it != null && it.DataContext is Line) { e.Handled = true; LineMenu(it, (Line)it.DataContext); } };
             F<Button>("AddMenuBtn").Click += (s, e) => AddMenu((Button)s);
             F<Button>("FirstAddBtn").Click += (s, e) => AddMenu((Button)s);
             F<Button>("SubsAddBtn").Click += (s, e) => OpenSheet(null);
@@ -767,7 +776,7 @@ namespace NiiiiiiGame
         async Task UpdateSubs(bool user, string only)
         {
             if (updating) return; updating = true; ReloadBtn.IsEnabled = UpdAllBtn.IsEnabled = false;
-            var list = St.Subs.Where(x => x.Id != Store.Manual && (only == null || x.Id == only || only == "*due" && Due(x))).ToList();
+            var list = St.Subs.Where(x => x.Id != Store.Manual && (only == null || x.Id == only || only == "*due" && Due(x) || only == "*fresh" && Fresh(x))).ToList();     // 12.12: *fresh — при подключении
             if (list.Count == 0) { updating = false; ReloadBtn.IsEnabled = UpdAllBtn.IsEnabled = true; return; }
             string ua = Str(S, "ua"), how = Txt("hwid", "incy"); bool ins = Flag("insecure", false);
             IWebProxy px = on ? new WebProxy("127.0.0.1", curHttp) : null;
@@ -869,6 +878,7 @@ namespace NiiiiiiGame
                 && System.IO.File.Exists(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"incy\incy.db"));
         }
         // пора обновлять: прошло время из настроек (или из заголовка подписки, иначе 12 ч) с последней попытки, удачной или нет
+        bool Fresh(Sub x) { return Store.Now() - Math.Max(x.Updated, x.Tried) > 600000L; }
         bool Due(Sub x)
         {
             int every = Int("subHours", 0); long h = every > 0 ? every : x.Hours > 0 ? x.Hours : 12;
@@ -1008,6 +1018,7 @@ namespace NiiiiiiGame
             loading = true;
             listShown = ListDirect.IsChecked == true ? "direct" : ListBlock.IsChecked == true ? "block" : "proxy";
             var l = listShown == "direct" ? St.L.Direct : listShown == "block" ? St.L.Block : St.L.Proxy;
+            F<TextBlock>("ListAbout").Text = listShown == "direct" ? "Эти сайты всегда идут мимо сервера, в любом режиме. Например, банк или сайт, который не пускает из-за границы." : listShown == "block" ? "Эти адреса не откроются совсем. Например, реклама." : "Эти сайты всегда идут через сервер, в любом режиме.";     // 12.12
             ListText.Text = string.Join("\r\n", l); loading = false; ListHint.Text = Counts();
         }
         string Counts() { return "Через сервер: " + St.L.Proxy.Count + " · напрямую: " + St.L.Direct.Count + " · блокировать: " + St.L.Block.Count; }
@@ -1024,11 +1035,11 @@ namespace NiiiiiiGame
             var m = Txt("mode", "sub"); var l = Selected(); var sv = l != null ? St.Srvs.FirstOrDefault(x => x.Key == l.Key) : null;
             var pr = sv != null ? St.Profile(sv) : null;
             string t;
-            if (m == "global") t = "Через сервер идёт всё, кроме домашней сети. Свои правила по-прежнему действуют.";
+            if (m == "global") t = "Всё через сервер, кроме домашней сети. Выбирайте, если сайт не открывается в других режимах. Российские сайты тоже пойдут через сервер, и некоторые банки могут не пустить.";     // 12.12: владелец — «по маршрутам непонятно»
             else if (m == "split")
-                t = pr != null ? "Через сервер — заблокированные сайты и сервисы из списка подписки (" + Store.Strs(pr.Get("ProxySites")).Count + " групп сайтов, " + Store.Strs(pr.Get("ProxyIp")).Count + " групп адресов). Остальное напрямую."
+                t = pr != null ? "Через сервер — только сайты и сервисы, заблокированные в России. Всё остальное, и зарубежное тоже, — напрямую. Если нужный сайт не открывается, впишите его ниже в список «Через сервер»."
                                : "В подписке нет списка блокировок, поэтому действуют её правила.";
-            else t = sv != null && sv.Json != null ? "Действуют правила подписки: обычно российские сайты и игры идут напрямую, остальное — через сервер." : "Для отдельных серверов — по списку блокировок подписки, если он есть.";
+            else t = sv != null && sv.Json != null ? "Рекомендуем. Российские сайты, банки и игры идут напрямую, остальное — через сервер. Списки задаёт подписка и обновляет сама." : "У этого сервера нет правил подписки, поэтому — как «Заблокированное», если в подписке есть список блокировок.";
             ModeHint.Text = t;
             ChipModeText.Text = m == "global" ? "Весь трафик" : m == "split" ? "Только заблокированное" : "По подписке";
         }
@@ -1294,6 +1305,7 @@ namespace NiiiiiiGame
                 if (st != null && st.ContainsKey("env")) { int hp = curHttp; await Task.Run(() => EnvProxy.Set(hp)); }
                 if (discordOn && oldSocks != curSocks) { int sp = curSocks; await Task.Run(() => Discord.On(P("dvp"), sp)); }
                 since = DateTime.Now; total = 0; Note("подключено: " + l.Full); SetOn(); await Task.Delay(1200); Check();
+                if (!updating && St.Subs.Any(x => x.Id != Store.Manual && Fresh(x))) await UpdateSubs(false, "*fresh");     // 12.12: подписку свежей, вдруг ключ сменился
             }
             catch (CfgError e)
             {
@@ -2177,6 +2189,39 @@ namespace NiiiiiiGame
             if (IncyImportable()) m.Items.Add(Item("Импорт из INCY", "\uE8B5", () => ImportIncy(true)));
             m.Items.Add(new Separator());
             m.Items.Add(Item("Управление подписками", "\uE8FD", () => Go(PageSubs)));
+            m.IsOpen = true;
+        }
+        void GroupMenu(Button from, string group)
+        {
+            var l = Lines.FirstOrDefault(x => x.Group == group); if (l == null) return; var id = l.SubId; var sub = St.Get(id); if (sub == null) return;
+            var m = from != null ? Menu(from, false) : new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+            if (id == Store.Manual) m.Items.Add(Item("Добавить серверы…", "\uE710", () => F<Button>("SubsAddBtn").RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
+            else
+            {
+                m.Items.Add(Item("Обновить" + (sub.Updated > 0 ? " · обновлена " + Ago(sub.Updated) : ""), "\uE72C", () => UpdateSubs(true, id)));
+                if (Regex.IsMatch(sub.Web ?? "", "^https://")) m.Items.Add(Item("Кабинет", "\uE774", () => { try { Process.Start(sub.Web); } catch { } }));
+                if (Regex.IsMatch(sub.Support ?? "", "^https://")) m.Items.Add(Item("Поддержка", "\uE8F2", () => { try { Process.Start(sub.Support); } catch { } }));
+            }
+            m.Items.Add(new Separator());
+            m.Items.Add(Item(id == Store.Manual ? "Удалить все свои серверы…" : "Удалить подписку…", "\uE74D", () =>
+            {
+                Go(PageSubs); prevLines = true; var v = SubViews.FirstOrDefault(x => x.Id == id); foreach (var x in SubViews) x.Confirm = false; if (v != null) v.Confirm = true;
+            }));
+            m.IsOpen = true;
+        }
+        void LineMenu(FrameworkElement from, Line l)
+        {
+            var m = new ContextMenu { PlacementTarget = from, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+            m.Items.Add(Item(Selected() == l ? (on ? "Подключено" : "Выбран") : "Выбрать", "\uE73E", () => { LinesList.SelectedItem = l; }));
+            m.Items.Add(Item("Проверить пинг", "\uE916", () => PingAll()));
+            if (l.SubId == Store.Manual)
+                m.Items.Add(Item("Удалить сервер", "\uE74D", () =>
+                {
+                    if (MessageBox.Show(W, "Удалить сервер «" + l.Name + "»?", "Niiiiii Connect", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                    bool cur = Selected() == l; St.Srvs.RemoveAll(x => x.Sub == Store.Manual && x.Key == l.Key); St.Save(); Note("сервер удалён: " + l.Full);
+                    LoadLines(); ShowSubs(); if (cur && on) { if (Selected() == null) Disconnect(); else ApplySoon(); }
+                }));
+            else m.Items.Add(Item("Подписка «" + l.Group + "»…", "\uE712", () => GroupMenu(null, l.Group)));
             m.IsOpen = true;
         }
         // меню по центру кнопки (не зависит от системной настройки «меню слева/справа»)
