@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.14.0")]
+[assembly: AssemblyVersion("1.1.15.0")]
 
 namespace NiiiiiiGame
 {
@@ -52,6 +52,7 @@ namespace NiiiiiiGame
         public string Code { get; set; }
         public string Hint { get; set; }
         public string Group { get; set; }
+        public string GroupInfo { get; set; }     // 12.12: тариф или «обновлена …» у подписки — в заголовке группы «Все серверы»
         public ImageSource FlagImage { get; set; }
         public string File, Host, Full, Key, Kind, SubId;
         public int Port;
@@ -646,7 +647,7 @@ namespace NiiiiiiGame
                     var sub = St.Get(sv.Sub); bool ours = sub != null && OurSub(sub.Url);
                     string code; bool lk; var name = SplitName(sv.Name, out code, out lk);
                     name = Regex.Replace(name, "^Строго:\\s*", "");
-                    var l = new Line { Name = name, Code = code, Key = sv.Key, Full = sv.Name, Host = sv.Host, Port = sv.Port, Lock = lk, Kind = sv.Kind ?? "", SubId = sv.Sub };
+                    var l = new Line { Name = name, Code = code, Key = sv.Key, Full = sv.Name, Host = sv.Host, Port = sv.Port, Lock = lk, Kind = sv.Kind ?? "", SubId = sv.Sub, GroupInfo = SubShort(sub) };
                     l.Udp = l.Kind.StartsWith("Hysteria");
                     l.FlagImage = Ui.Flag(code);
                     if (ours)
@@ -889,7 +890,8 @@ namespace NiiiiiiGame
         string planUrl;
         static string Gb(long u, long t)        // «345 из 400 ГБ»: тарифы в целых гигабайтах, дробь — только меньше 10
         {
-            Func<long, string> g = v => { double d = v / 1073741824.0; return d < 10 ? d.ToString("0.#", new System.Globalization.CultureInfo("ru-RU")) : Math.Round(d).ToString(); };
+            Func<long, string> g = v => { double d = v / 1e9;     // 12.12: ГБ как у сервера и кабинета
+                return d < 10 ? d.ToString("0.#", new System.Globalization.CultureInfo("ru-RU")) : Math.Round(d).ToString(); };
             return g(u) + " из " + g(t) + " ГБ";
         }
         void ShowPlan(Sub demo = null)
@@ -897,7 +899,8 @@ namespace NiiiiiiGame
             Sub x = demo; var l = Selected();
             if (x == null && l != null) { var sv = St.Srvs.FirstOrDefault(y => y.Key == l.Key); if (sv != null) x = St.Get(sv.Sub); }
             Func<Sub, bool> has = y => y.Expire > 0 || y.Total > 0 || !string.IsNullOrWhiteSpace(y.Announce);   // 12.12: и уведомление кабинета
-            if (x == null || !has(x)) x = St.Subs.FirstOrDefault(has);
+            if (x != null && !has(x)) x = null;     // 12.12 (владелец: «выбрана моя ссылка и показывает тариф» — чужой, test): только тариф выбранной подписки; тарифы всех — в «Все серверы»
+            if (x == null && l == null) x = St.Subs.FirstOrDefault(has);
             var b = F<Border>("PlanBanner");
             if (x == null) { b.Visibility = Visibility.Collapsed; return; }
             var ru = new System.Globalization.CultureInfo("ru-RU"); var parts = new List<string>(); int lvl = 0; string act = "Тариф";
@@ -908,7 +911,7 @@ namespace NiiiiiiGame
                 else
                 {
                     int n = (int)Math.Ceiling(left.TotalDays); int m = n % 100, k = n % 10;
-                    parts.Add("Оплачено по " + last + (n <= 7 ? " · " + (k == 1 && m != 11 ? "остался " + n + " день" : "осталось " + n + (k >= 2 && k <= 4 && (m < 12 || m > 14) ? " дня" : " дней")) : ""));
+                    parts.Add("До " + last + (n <= 7 ? " · " + (k == 1 && m != 11 ? "остался " + n + " день" : "осталось " + n + (k >= 2 && k <= 4 && (m < 12 || m > 14) ? " дня" : " дней")) : ""));
                     if (left.TotalDays <= 1) { lvl = 1; act = "Продлить"; }
                 }
             }
@@ -986,6 +989,16 @@ namespace NiiiiiiGame
                     return BitConverter.ToString(s.ComputeHash(Encoding.ASCII.GetBytes(h[h.Length - 2] + "." + h[h.Length - 1]))).Replace("-", "").ToLowerInvariant().StartsWith("3fe80bf3d96f5372");
             }
             catch { return false; }
+        }
+        static string SubShort(Sub x)
+        {
+            if (x == null) return ""; if (x.Id == Store.Manual) return "свои серверы";
+            if (!string.IsNullOrEmpty(x.Error)) return "не обновилась";
+            var ru = new System.Globalization.CultureInfo("ru-RU"); var p = new List<string>();
+            if (x.Expire > 0) { var d = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(x.Expire).ToLocalTime(); p.Add(d <= DateTime.Now ? "срок закончился" : "до " + d.AddSeconds(-1).ToString("d MMMM", ru)); }
+            if (x.Total > 0) p.Add(((x.Up + x.Down) / 1e9).ToString("0.#", ru) + " из " + (x.Total / 1e9).ToString("0.#", ru) + " ГБ");
+            if (p.Count == 0 && x.Updated > 0) p.Add("обновлена " + Ago(x.Updated));
+            return string.Join(" · ", p);
         }
         static string Brand(string n) { return Regex.Replace(n ?? "", "^niiiiii", "Niiiiii"); }
         static string Servers(int n) { int m = n % 100, k = n % 10; return n + (m >= 11 && m <= 14 ? " серверов" : k == 1 ? " сервер" : k >= 2 && k <= 4 ? " сервера" : " серверов"); }
