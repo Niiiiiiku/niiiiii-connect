@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.12.0")]
+[assembly: AssemblyVersion("1.1.13.0")]
 
 namespace NiiiiiiGame
 {
@@ -586,6 +586,7 @@ namespace NiiiiiiGame
             F<Button>("SegProxy").Click += (s, e) => { if (Tun) { OptTun.IsChecked = false; SetTun(false); } };
             F<Button>("SegTun").Click += (s, e) => { if (!Tun) { OptTun.IsChecked = true; SetTun(true); } };
             TunPillUpd();
+            F<Button>("UpdNowBtn").Click += (s, e) => UpdCheck(true);
             var ou = F<CheckBox>("OptUpd"); ou.IsChecked = Flag("autoupd", true); ou.Click += (s, e) => { S["autoupd"] = ou.IsChecked == true; SaveSettings(); if (ou.IsChecked == true) UpdCheck(); };
             OptTray.IsChecked = Flag("tray", true); OptTray.Click += (s, e) => { S["tray"] = OptTray.IsChecked == true; SaveSettings(); };
             var view = CollectionViewSource.GetDefaultView(Lines); view.GroupDescriptions.Add(new PropertyGroupDescription("Group"));
@@ -1842,16 +1843,33 @@ namespace NiiiiiiGame
             var q = (HttpWebRequest)WebRequest.Create(u); q.UserAgent = "NiiiiiiConnect"; q.Timeout = 20000;
             using (var r = q.GetResponse()) using (var sr = new System.IO.StreamReader(r.GetResponseStream())) return sr.ReadToEnd();
         }
-        async void UpdCheck()
+        // 12.12: последняя версия. Сначала страница выпуска (переадресация на …/tag/vX): у неё нет предела API GitHub в 60 запросов в час
+        // с адреса (общие сети, мобильные операторы), API — запасной путь
+        static string Latest()
         {
-            if (shot || updBusy || updSetup != null || !Flag("autoupd", true)) return; updBusy = true;
+            try
+            {
+                var q = (HttpWebRequest)WebRequest.Create("https://github.com/" + Repo + "/releases/latest"); q.Method = "HEAD"; q.AllowAutoRedirect = false; q.UserAgent = "NiiiiiiConnect"; q.Timeout = 20000;
+                using (var r = (HttpWebResponse)q.GetResponse()) { var m = Regex.Match(r.Headers["Location"] ?? "", @"/tag/v?(\d+\.\d+\.\d+)"); if (m.Success) return m.Groups[1].Value; }
+            }
+            catch { }
+            var a = Regex.Match(HttpGet("https://api.github.com/repos/" + Repo + "/releases/latest"), "\"tag_name\"\\s*:\\s*\"v?(\\d+\\.\\d+\\.\\d+)\"");
+            if (!a.Success) throw new Exception("GitHub не назвал версию");
+            return a.Groups[1].Value;
+        }
+        // manual — кнопка «Проверить» в настройках (12.12, владелец: «надо ручное везде»): и при выключенном автообновлении, с ответом; найденное ставит сразу
+        async void UpdCheck(bool manual = false)
+        {
+            var res = F<TextBlock>("UpdRes");
+            if (manual && updSetup != null) { UpdInstall(); return; }
+            if (shot || updBusy || updSetup != null || (!manual && !Flag("autoupd", true))) return; updBusy = true;
+            if (manual) { res.Text = "Проверяю…"; F<Button>("UpdNowBtn").IsEnabled = false; }
             try
             {
                 var cur = Assembly.GetExecutingAssembly().GetName().Version; bool inst = Installed;
                 var r = await Task.Run(() =>
                 {
-                    var m = Regex.Match(HttpGet("https://api.github.com/repos/" + Repo + "/releases/latest"), "\"tag_name\"\\s*:\\s*\"v?(\\d+\\.\\d+\\.\\d+)\"");
-                    if (!m.Success) return null; var v = m.Groups[1].Value;
+                    var v = Latest();
                     if (new Version(v) <= new Version(cur.Major, cur.Minor, cur.Build)) return null;
                     if (!inst) return new[] { v, "" };
                     string name = "NiiiiiiConnect-Setup-" + v + ".exe", bas = "https://github.com/" + Repo + "/releases/download/v" + v + "/";
@@ -1866,12 +1884,13 @@ namespace NiiiiiiGame
                     if (got != want.Groups[1].Value) { try { System.IO.File.Delete(f); } catch { } throw new Exception("контрольная сумма не совпала"); }
                     return new[] { v, f };
                 });
-                if (r == null) return;
-                if (r[1] == "") { Note("есть версия " + r[0]); if (Txt("updSaid", "") != r[0]) { S["updSaid"] = r[0]; SaveSettings(); Toast2("Вышла версия " + r[0] + ": скачайте установщик на GitHub, дальше программа будет обновляться сама"); } return; }
+                if (r == null) { if (manual) res.Text = "У вас последняя версия " + cur.Major + "." + cur.Minor + "." + cur.Build; return; }
+                if (r[1] == "") { Note("есть версия " + r[0]); if (manual) res.Text = "Есть версия " + r[0] + ": скачайте установщик на GitHub"; if (Txt("updSaid", "") != r[0]) { S["updSaid"] = r[0]; SaveSettings(); Toast2("Вышла версия " + r[0] + ": скачайте установщик на GitHub, дальше программа будет обновляться сама"); } return; }
                 updVer = r[0]; updSetup = r[1]; updOff = 0; Note("обновление " + updVer + " скачано и проверено, поставлю, когда будет можно");
+                if (manual) { res.Text = "Ставлю версию " + updVer + "…"; updBusy = false; UpdInstall(); }
             }
-            catch (Exception e) { Note("проверка обновлений: " + e.Message); }
-            finally { updBusy = false; }
+            catch (Exception e) { Note("проверка обновлений: " + e.Message); if (manual) res.Text = "Не удалось проверить: " + e.Message; }
+            finally { updBusy = false; if (manual) F<Button>("UpdNowBtn").IsEnabled = true; }
         }
         void UpdInstall()
         {

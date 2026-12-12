@@ -820,6 +820,11 @@
                   <Border Style="{StaticResource Sep}"/>
                   <CheckBox x:Name="OptUpd" Style="{StaticResource Switch}" Content="Обновляться автоматически" Tag="Новая версия скачивается с GitHub, проверяется и ставится, когда вы не подключены или не пользуетесь компьютером."/>
                   <Border Style="{StaticResource Sep}"/>
+                  <Grid Margin="0,2,0,2"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,10,0"><TextBlock Text="Проверить обновления" FontSize="13.5"/><TextBlock x:Name="UpdRes" Text="Сразу спросить GitHub, есть ли новая версия" FontSize="12" Foreground="#9F99B0" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+                    <Button x:Name="UpdNowBtn" Grid.Column="1" Style="{StaticResource Btn}" Content="Проверить" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Border Style="{StaticResource Sep}"/>
                   <CheckBox x:Name="OptTray" Style="{StaticResource Switch}" Content="Сворачивать в значок у часов" Tag="Кнопка «Свернуть» прячет окно. Крестик отключает и закрывает программу."/>
                 </StackPanel>
               </Border>

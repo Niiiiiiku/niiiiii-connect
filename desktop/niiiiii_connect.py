@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.12"
+VER = "1.1.13"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -575,16 +575,30 @@ def sign_ok(data, sig):
     return em == b"\x00\x01" + b"\xff" * (k - 3 - len(di)) + b"\x00" + di
 
 
-def upd_check():
+def latest():
+    """12.12: последняя версия. Сначала страница выпуска (переадресация на …/tag/vX): у неё нет предела API GitHub в 60 запросов
+    в час с адреса, а мобильные операторы и общие сети его упирают. API — запасной путь"""
+    try:
+        q = urllib.request.Request(f"https://github.com/{REPO}/releases/latest", method="HEAD", headers={"User-Agent": "NiiiiiiConnect"})
+        with urllib.request.urlopen(q, timeout=30) as r: m = re.search(r"/tag/v?(\d+\.\d+\.\d+)", r.geturl())
+        if m: return m[1]
+    except Exception: pass
+    q = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest", headers={"User-Agent": "NiiiiiiConnect"})
+    with urllib.request.urlopen(q, timeout=30) as r: m = re.search(r'"tag_name"\s*:\s*"v?(\d+\.\d+\.\d+)"', r.read().decode())
+    if not m: raise ValueError("GitHub не назвал версию")
+    return m[1]
+
+
+def upd_check(force=False):
+    """force — кнопка «Проверить»: и при выключенном автообновлении; возвращает текст ошибки или None"""
     global UPD
-    if not ST.set.get("autoupd", True) or UPD.get("ready"): return
+    if not force and not ST.set.get("autoupd", True) or UPD.get("ready"): return None
     try:
         def get(u):
             q = urllib.request.Request(u, headers={"User-Agent": "NiiiiiiConnect"})
             with urllib.request.urlopen(q, timeout=60) as r: return r.read()
-        v = re.search(r'"tag_name"\s*:\s*"v?(\d+\.\d+\.\d+)"', get(f"https://api.github.com/repos/{REPO}/releases/latest").decode())
-        if not v or vtuple(v[1]) <= vtuple(VER): return
-        v = v[1]
+        v = latest()
+        if vtuple(v) <= vtuple(VER): UPD = {}; return None
         if not installed(): UPD = {"ver": v, "ready": False}; log("есть версия", v); return
         name = f"NiiiiiiConnect-{v}-linux-macos.tar.gz"; base = f"https://github.com/{REPO}/releases/download/v{v}/"
         sums = get(base + "SHA256SUMS.txt")
@@ -604,13 +618,14 @@ def upd_check():
                 with open(tmp, "wb") as o: o.write(t.extractfile(m).read())
                 os.replace(tmp, dst)
         UPD = {"ver": v, "ready": True}; log("обновление", v, "установлено, работает после перезапуска")
-    except Exception as e: log("проверка обновлений:", getattr(e, "reason", e))
+    except Exception as e: log("проверка обновлений:", getattr(e, "reason", e)); return str(getattr(e, "reason", e))
+    return None
 
 
 def upd_loop():
     time.sleep(30)
     while True:
-        upd_check(); time.sleep(6 * 3600)
+        upd_check(); time.sleep(3 * 3600)
 ST = CORE = None
 PINGS = {}
 
@@ -659,6 +674,7 @@ class H(BaseHTTPRequestHandler):
         p = urllib.parse.urlsplit(s.path).path; err = None
         if p == "/api/state": pass
         elif p == "/api/add": err = ST.add(str(a.get("text", ""))); threading.Thread(target=ping_all, daemon=True).start()
+        elif p == "/api/upd": err = upd_check(True)
         elif p == "/api/update":
             for sb in list(ST.subs): e = ST.update(sb); err = err or e
             threading.Thread(target=ping_all, daemon=True).start()

@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
     WebView web; Core core; final ExecutorService pool = Executors.newCachedThreadPool(); final Handler ui = new Handler(Looper.getMainLooper());
     String pendingId; boolean wantOn; volatile String deep; volatile JSONArray appsCache;
     // 11.12, 1.1.10: обновление — {ver, ready, busy, err}; APK скачивается сам на Wi‑Fi, ставит человек (так требует Android)
-    static final String REPO = "Niiiiiiku/niiiiii-connect"; static volatile JSONObject upd = new JSONObject(); static volatile long updChecked;
+    static final String REPO = "Niiiiiiku/niiiiii-connect"; static volatile JSONObject upd = new JSONObject(); static volatile long updChecked; static volatile String updErr;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -127,7 +127,7 @@ public class MainActivity extends Activity {
                 JSONArray kn = new JSONArray(); for (String[] k : Core.KNOWN) kn.put(k[0]);
                 return new JSONObject().put("apps", apps()).put("known", kn).toString();
             }
-            case "upd": updCheck(true); break;
+            case "upd": updCheck(true); err = updErr; break;
             case "updget": err = updInstall(); break;
             case "select":
                 core.set.put("line", a.optString("key")); core.save();
@@ -233,20 +233,35 @@ public class MainActivity extends Activity {
     static int[] vnum(String v) { String[] p = v.replaceAll("[^0-9.]", "").split("\\."); int[] r = new int[3]; for (int i = 0; i < 3 && i < p.length; i++) try { r[i] = Integer.parseInt(p[i]); } catch (Exception ignored) { } return r; }
     static boolean newer(String a, String b) { int[] x = vnum(a), y = vnum(b); for (int i = 0; i < 3; i++) if (x[i] != y[i]) return x[i] > y[i]; return false; }
     java.io.File updFile(String v) { return new java.io.File(getCacheDir(), "NiiiiiiConnect-" + v + ".apk"); }
-    /** раз в 6 часов: есть ли новый выпуск; на Wi‑Fi сразу скачать и проверить APK */
+    /** 12.12: последняя версия. Сначала страница выпуска (переадресация на …/tag/vX): у неё нет предела API GitHub
+     *  в 60 запросов в час с адреса — у мобильных операторов один адрес на многих, и проверка молча не проходила. API — запасной путь */
+    static String latest() throws Exception {
+        try {
+            java.net.HttpURLConnection q = (java.net.HttpURLConnection) new java.net.URL("https://github.com/" + REPO + "/releases/latest").openConnection(java.net.Proxy.NO_PROXY);
+            q.setInstanceFollowRedirects(false); q.setRequestMethod("HEAD"); q.setConnectTimeout(15000); q.setReadTimeout(20000); q.setRequestProperty("User-Agent", "NiiiiiiConnect");
+            q.getResponseCode(); java.util.regex.Matcher m = java.util.regex.Pattern.compile("/tag/v?(\\d+\\.\\d+\\.\\d+)").matcher(String.valueOf(q.getHeaderField("Location"))); q.disconnect();
+            if (m.find()) return m.group(1);
+        } catch (Exception ignored) { }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"tag_name\"\\s*:\\s*\"v?(\\d+\\.\\d+\\.\\d+)\"").matcher(new String(httpGet("https://api.github.com/repos/" + REPO + "/releases/latest", 1 << 20), "UTF-8"));
+        if (!m.find()) throw new Exception("GitHub не назвал версию");
+        return m.group(1);
+    }
+    /** раз в час (при запуске и при каждом возвращении в программу; 12.12: раньше только при запуске — пока подключение держит
+     *  программу в памяти, проверка не повторялась): есть ли новый выпуск; на Wi‑Fi сразу скачать и проверить APK.
+     *  force — кнопка «Проверить»: и при выключенном автообновлении, ошибка в updErr */
     void updCheck(boolean force) {
         try {
-            if (!force && (!core.set.optBoolean("autoupd", true) || System.currentTimeMillis() - updChecked < 6 * 3600_000L)) return;
-            updChecked = System.currentTimeMillis();
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"tag_name\"\\s*:\\s*\"v?(\\d+\\.\\d+\\.\\d+)\"").matcher(new String(httpGet("https://api.github.com/repos/" + REPO + "/releases/latest", 1 << 20), "UTF-8"));
-            if (!m.find() || !newer(m.group(1), Core.VER)) { upd = new JSONObject(); return; }
-            String v = m.group(1); upd = new JSONObject().put("ver", v).put("ready", updFile(v).exists());
+            if (!force && (!core.set.optBoolean("autoupd", true) || System.currentTimeMillis() - updChecked < 3600_000L)) return;
+            updChecked = System.currentTimeMillis(); updErr = null;
+            String v = latest();
+            if (!newer(v, Core.VER)) { upd = new JSONObject(); return; } upd = new JSONObject().put("ver", v).put("ready", updFile(v).exists());
             android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
             if (!updFile(v).exists() && cm != null && !cm.isActiveNetworkMetered()) { updDownload(v); upd = new JSONObject().put("ver", v).put("ready", true); }
             Core.note("есть версия " + v);
             ui.post(() -> web.evaluateJavascript("api('state').then(draw)", null));
-        } catch (Exception e) { Core.note("проверка обновлений: " + e.getMessage()); }
+        } catch (Exception e) { updErr = String.valueOf(e.getMessage()); Core.note("проверка обновлений: " + e.getMessage()); }
     }
+    @Override protected void onResume() { super.onResume(); if (core != null) pool.submit(() -> updCheck(false)); }
     void updDownload(String v) throws Exception {
         String name = "NiiiiiiConnect-" + v + ".apk", base = "https://github.com/" + REPO + "/releases/download/v" + v + "/";
         java.util.regex.Matcher w = java.util.regex.Pattern.compile("([0-9a-f]{64})\\s+\\*?" + java.util.regex.Pattern.quote(name)).matcher(new String(httpGet(base + "SHA256SUMS.txt", 1 << 16), "UTF-8"));

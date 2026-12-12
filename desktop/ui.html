@@ -116,6 +116,7 @@ pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consola
    <div class="card">
     <div class="row"><div>Подключаться при запуске<small>Сразу включить последний выбранный сервер</small></div><button class="tg" id="tgAuto" aria-label="Подключаться при запуске"></button></div>
     <div class="row"><div>Обновляться автоматически<small id="updHint">Новая версия скачивается с GitHub и проверяется</small></div><button class="tg" id="tgUpd" aria-label="Обновляться автоматически"></button></div>
+    <div class="row"><div>Проверить обновления<small id="updRes">Сразу спросить GitHub, есть ли новая версия</small></div><button class="btn" id="updNow">Проверить</button></div>
     <div class="row"><div>Отправлять ключ устройства<small>Нужен подпискам, которые ограничивают число устройств</small></div><button class="tg" id="tgHw" aria-label="Отправлять ключ устройства"></button></div>
     <div class="row" id="rowPorts"><div>Порты для программ<small id="ports"></small></div></div>
    </div>
@@ -327,6 +328,9 @@ function drawSet(){if(!S)return;$("tgAuto").classList.toggle("on",!!S.set.auto);
 function srvW(n){const m=n%100,k=n%10;return m>=11&&m<=14?"серверов":k==1?"сервер":k>=2&&k<=4?"сервера":"серверов"}
 function ago(ms){const m=Math.round((Date.now()-ms)/6e4);return m<1?"только что":m<60?m+" мин назад":m<1440?Math.round(m/60)+" ч назад":Math.round(m/1440)+" дн назад"}
 $("tgAuto").onclick=async()=>{await api("set",{auto:!S.set.auto});draw()};
+// 12.12 (владелец: «на Android не обновляется, надо ручное везде»): проверка по кнопке, с ответом, даже если автообновление выключено
+$("updNow").onclick=async()=>{const b=$("updNow"),r=$("updRes");b.disabled=true;r.textContent="Проверяю…";let j={};try{j=await call("upd")}catch(e){j={err:"нет связи с программой"}}if(j.subs)S=j;b.disabled=false;
+ const u=S.upd||{};r.textContent=j.err?"Не удалось проверить: "+j.err:u.ver?"Есть версия "+u.ver+(AND()?": кнопка «Обновить» на главном экране":u.ready?": установлена, нужен перезапуск":""):"У вас последняя версия "+S.ver;draw()};
 $("tgUpd").onclick=async()=>{const v=S.set.autoupd===false;await api("set",{autoupd:v});if(v)api("upd").then(draw);draw()};
 $("tgHw").onclick=async()=>{await api("set",{hwid:!S.set.hwid});draw()};
 async function loadLog(){const j=await call("log");$("log").textContent=(j.log||"Пусто").trim()}
