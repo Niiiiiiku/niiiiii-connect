@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.17"
+VER = "1.1.18"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -334,6 +334,11 @@ def build(st, sv):
     else: body = cur
     # 11.12: свои правила (как на Windows) — выше правил подписки; порядок: блок, напрямую, через сервер
     top = [{"type": "field", "inboundTag": ["api-in"], "outboundTag": "api"}]
+    # 13.12 (сессия тарифов: в TUN SSH на входы зависал — адрес входа уходил в туннель): адреса входов всех серверов — напрямую
+    eh = list(dict.fromkeys(str(h).strip("[]") for x in st.srvs for h, _ in ends(x) if h))
+    eip = [h for h in eh if re.fullmatch(r"[0-9.]+|[0-9a-fA-F:]*:[0-9a-fA-F:]*", h)]; edom = ["full:" + h for h in eh if h and h not in eip]
+    if edom: top.append(rule("o:" + direct, dom=edom))
+    if eip: top.append(rule("o:" + direct, ip=eip))
     for k, t in (("block", "o:" + block), ("direct", "o:" + direct), ("proxy", proxy)):
         dom, ip = split_rules((st.set.get("rules") or {}).get(k, ""))
         if dom: top.append(rule(t, dom=dom))
@@ -566,7 +571,7 @@ TOKEN = os.environ.pop("NC_TOKEN", "") or secrets.token_urlsafe(16)   # посл
 # Установленная программа (install.sh кладёт её в …/app рядом с …/bin) раз в 6 часов смотрит последний выпуск на GitHub,
 # скачивает архив, сверяет SHA-256 по списку сумм выпуска и заменяет свои файлы; новая версия начинает работать
 # после «Перезапустить» в окне или при следующем запуске. Запущенная из распакованной папки — только сообщает о версии.
-REPO = "Niiiiiiku/niiiiii-connect"; UPD = {}
+REPO = "Niiiiiiku/niiiiii-connect"; UPD = {}; UPD_DATA = None      # 13.12: проверенный архив ждёт «Да» владельца
 
 
 def vtuple(v): return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
@@ -603,8 +608,8 @@ def latest():
 
 def upd_check(force=False):
     """force — кнопка «Проверить»: и при выключенном автообновлении; возвращает текст ошибки или None"""
-    global UPD
-    if not force and not ST.set.get("autoupd", True) or UPD.get("ready"): return None
+    global UPD, UPD_DATA
+    if not force and not ST.set.get("autoupd", True) or UPD.get("ready") or UPD.get("got"): return None
     try:
         def get(u):
             q = urllib.request.Request(u, headers={"User-Agent": "NiiiiiiConnect"})
@@ -619,6 +624,18 @@ def upd_check(force=False):
         if not want: raise ValueError("в выпуске нет контрольной суммы")
         data = get(base + name)
         if hashlib.sha256(data).hexdigest() != want[1]: raise ValueError("контрольная сумма не совпала")
+        # 13.12 (владелец: «после проверки должны быть уведомления об установке да/нет»): не ставим сами — ждём «Установить»
+        UPD_DATA = data; UPD = {"ver": v, "ready": False, "got": True}; log("обновление", v, "скачано и проверено, спрашиваю, ставить ли")
+    except Exception as e: log("проверка обновлений:", getattr(e, "reason", e)); return str(getattr(e, "reason", e))
+    return None
+
+
+def upd_install():
+    """13.12: «Установить» в запросе — раскладывает проверенный архив; заработает после перезапуска"""
+    global UPD, UPD_DATA
+    if not UPD_DATA: return "обновление ещё не скачано"
+    data, v = UPD_DATA, UPD.get("ver")
+    try:
         import io, tarfile
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
             for m in t.getmembers():
@@ -629,8 +646,8 @@ def upd_check(force=False):
                 tmp = dst + ".new"
                 with open(tmp, "wb") as o: o.write(t.extractfile(m).read())
                 os.replace(tmp, dst)
-        UPD = {"ver": v, "ready": True}; log("обновление", v, "установлено, работает после перезапуска")
-    except Exception as e: log("проверка обновлений:", getattr(e, "reason", e)); return str(getattr(e, "reason", e))
+        UPD = {"ver": v, "ready": True}; UPD_DATA = None; log("обновление", v, "установлено, работает после перезапуска")
+    except Exception as e: log("установка обновления:", e); return str(e)
     return None
 
 
@@ -788,6 +805,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/state": pass
         elif p == "/api/add": err = ST.add(str(a.get("text", ""))); threading.Thread(target=ping_all, daemon=True).start()
         elif p == "/api/upd": err = upd_check(True)
+        elif p == "/api/updget": err = upd_install()        # 13.12: «Установить» в запросе
         elif p == "/api/update":
             for sb in list(ST.subs):
                 if a.get("id") and sb["id"] != a.get("id"): continue          # 12.12: одна подписка из «Все серверы»

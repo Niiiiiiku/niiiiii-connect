@@ -117,7 +117,7 @@ pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consola
   <div class="scroll" id="stMain">
    <div class="card">
     <div class="row"><div>Подключаться при запуске<small>Сразу включить последний выбранный сервер</small></div><button class="tg" id="tgAuto" aria-label="Подключаться при запуске"></button></div>
-    <div class="row"><div>Обновляться автоматически<small id="updHint">Новая версия скачивается с GitHub и проверяется</small></div><button class="tg" id="tgUpd" aria-label="Обновляться автоматически"></button></div>
+    <div class="row"><div>Обновляться автоматически<small id="updHint">Новая версия скачивается с GitHub и проверяется. Перед установкой программа спросит</small></div><button class="tg" id="tgUpd" aria-label="Обновляться автоматически"></button></div>
     <div class="row"><div>Проверить обновления<small id="updRes">Сразу спросить GitHub, есть ли новая версия</small></div><button class="btn" id="updNow">Проверить</button></div>
     <div class="row"><div>Отправлять ключ устройства<small>Нужен подпискам, которые ограничивают число устройств</small></div><button class="tg" id="tgHw" aria-label="Отправлять ключ устройства"></button></div>
     <div class="row" id="rowPorts"><div>Порты для программ<small id="ports"></small></div></div>
@@ -133,6 +133,9 @@ pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consola
  <p class="m" id="addHint" style="margin:0 0 10px"></p>
  <textarea id="addText" placeholder="https://… или vless://…" style="min-height:100px"></textarea>
  <div class="acts"><button class="pri" id="addBtn" onclick="add()">Добавить</button><button class="btn" onclick="paste()">Вставить из буфера</button><button class="btn" onclick="closeAll()">Отмена</button></div></div></div>
+<div class="sheet" id="updask" onclick="if(event.target==this)updNo()"><div class="pane"><h2 id="updAskH">Обновление</h2>
+ <p class="m" id="updAskT" style="margin:0 0 4px"></p>
+ <div class="acts"><button class="pri" id="updYes">Установить</button><button class="btn" onclick="updNo()">Не сейчас</button></div></div></div>
 <div class="menu" id="menu"></div>
 <div class="toast" id="toast"></div>
 <script>
@@ -202,7 +205,7 @@ function back(){if(document.querySelector(".sheet.open")){closeAll();return true
 window.NC_back=back;
 document.addEventListener("keydown",e=>{if(e.key=="Escape")back()});
 // ---------- главный экран ----------
-function gb(v){const d=v/1e9;     // 12.12: ГБ как у сервера и кабинета (10 ГБ = 10·10⁹ байт), иначе 10 ГБ показывались как 9,3
+function gb(v){const d=v/1073741824;     // 13.12 (владелец: «Да, вариант 1»): ГБ = 1024³ байт, как у сервера, кабинета и сторонних приложений; с 12.12 по 13.12 было 10⁹
  return d<10?String(Math.round(d*10)/10).replace(".",","):String(Math.round(d))}
 // 12.12: и уведомление кабинета (announce): его текст первым, тариф строкой ниже. Выбранная подписка важнее остальных
 function plan(){const el=$("plan"),has=s=>(s.expire||0)>0||(s.total||0)>0||!!(s.announce||"").trim(),c=cur(),sb=c&&(S.subs||[]).find(s=>s.id==c.sub),x=sb?(has(sb)?sb:null):(S.subs||[]).find(has);if(!x){el.hidden=true;return}     // 12.12: только тариф выбранной подписки, тарифы всех — в «Все серверы»
@@ -253,14 +256,23 @@ function updB(){const el=$("updb"),u=S.upd||{};if(!u.ver){el.hidden=true;return}
  let t,b;
  if(AND()){t=u.busy?"Ставлю версию "+u.ver+"…":"Вышла версия "+u.ver+(u.err?" · "+u.err:"");b=u.busy?"":'<button class="btn" id="updGo">Обновить</button>'}
  else if(u.ready){t="Версия "+u.ver+" установлена, заработает после перезапуска";b='<button class="btn" id="updGo">Перезапустить</button>'}
+ else if(u.got){t="Вышла версия "+u.ver+(u.err?" · "+u.err:"");b='<button class="btn" id="updGo">Установить</button>'}
  else{t="Вышла версия "+u.ver;b='<a class="btn" href="https://github.com/Niiiiiiku/niiiiii-connect/releases/latest" target="_blank" rel="noopener noreferrer">Скачать</a>'}
  el.innerHTML="<div>"+esc(t)+"</div>"+b;el.hidden=false;const g=$("updGo");if(g)g.onclick=updGo}
+// 13.12 (владелец: «после проверки должны быть уведомления об установке да/нет»): найденная версия — запрос «Установить? Да / Не сейчас»,
+// один раз на версию (отказ помнится); полоса сверху остаётся, кнопка «Проверить» в настройках спрашивает снова
+function updAsk(force){const u=S.upd||{};if(!u.ver||u.busy||(!AND()&&(u.ready||!u.got)))return;let no={};try{no=JSON.parse(localStorage.updNo||"{}")}catch(e){}
+ if(!force&&no.v==u.ver)return;if($("updask").classList.contains("open"))return;
+ $("updAskH").textContent="Вышла версия "+u.ver;$("updAskT").textContent="Установить сейчас?"+(AND()?" Android попросит подтвердить установку.":" Программа перезапустится"+(S.on?", подключение восстановится.":"."));
+ $("updYes").onclick=()=>{$("updask").classList.remove("open");updGo()};$("updask").classList.add("open")}
+function updNo(){try{localStorage.updNo=JSON.stringify({v:(S.upd||{}).ver})}catch(e){}$("updask").classList.remove("open")}
 async function updGo(){
  if(AND()){S.upd.busy=true;updB();await api("updget");updB();return}
+ if(S.upd&&S.upd.got&&!S.upd.ready){$("updb").innerHTML="<div>Ставлю версию "+esc(S.upd.ver)+"…</div>";const j=await api("updget");if(j.err){updB();return}}
  $("updb").innerHTML="<div>Перезапускаю…</div>";try{await call("restart")}catch(e){}
  for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,500));try{await call("state");location.reload();return}catch(e){}}
  toast("Программа не запустилась снова — откройте её заново",true)}
-function draw(){if(!S)return;migrate();plan();updB();if(page=="pMain")head();
+function draw(){if(!S)return;migrate();plan();updB();updAsk();if(page=="pMain")head();
  if(lastOn!==null&&lastOn!==S.on&&!busy)check();lastOn=S.on;
  const pw=$("pw");pw.className="power"+(S.on?" on":"")+(busy?" busy":"");pw.setAttribute("aria-label",S.on?"Отключить":"Подключить");
  $("status").textContent=busy?(S.on?"Переключение…":"Подключение…"):S.on?"Подключено":"Отключено";
@@ -354,7 +366,7 @@ function ago(ms){const m=Math.round((Date.now()-ms)/6e4);return m<1?"тольк�
 $("tgAuto").onclick=async()=>{await api("set",{auto:!S.set.auto});draw()};
 // 12.12 (владелец: «на Android не обновляется, надо ручное везде»): проверка по кнопке, с ответом, даже если автообновление выключено
 $("updNow").onclick=async()=>{const b=$("updNow"),r=$("updRes");b.disabled=true;r.textContent="Проверяю…";let j={};try{j=await call("upd")}catch(e){j={err:"нет связи с программой"}}if(j.subs)S=j;b.disabled=false;
- const u=S.upd||{};r.textContent=j.err?"Не удалось проверить: "+j.err:u.ver?"Есть версия "+u.ver+(AND()?": кнопка «Обновить» на главном экране":u.ready?": установлена, нужен перезапуск":""):"У вас последняя версия "+S.ver;draw()};
+ const u=S.upd||{};r.textContent=j.err?"Не удалось проверить: "+j.err:u.ver?"Есть версия "+u.ver+((AND()||u.got)?"":u.ready?": установлена, нужен перезапуск":": скачайте на GitHub"):"У вас последняя версия "+S.ver;draw();if(!j.err)updAsk(true)};
 $("tgUpd").onclick=async()=>{const v=S.set.autoupd===false;await api("set",{autoupd:v});if(v)api("upd").then(draw);draw()};
 $("tgHw").onclick=async()=>{await api("set",{hwid:!S.set.hwid});draw()};
 async function loadLog(){const j=await call("log");$("log").textContent=(j.log||"Пусто").trim()}

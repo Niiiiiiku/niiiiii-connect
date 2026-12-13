@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.1.17";
+    public static final String VER = "1.1.18";
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
     // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
@@ -484,6 +484,12 @@ public final class Core {
             }
         } else body = cur != null ? cur : new JSONArray();
         JSONArray all = new JSONArray().put(new JSONObject().put("type", "field").put("inboundTag", arr("tun-in")).put("port", "53").put("outboundTag", dnsOut));
+        // 13.12 (сессия тарифов: SSH на входы зависал — адрес входа уходил в туннель): адреса входов всех серверов — напрямую
+        java.util.LinkedHashSet<String> eh = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < srvs.length(); i++) for (String e : ends(srvs.optJSONObject(i))) { int q = e.lastIndexOf(':'); String h = (q > 0 ? e.substring(0, q) : e).replace("[", "").replace("]", ""); if (!h.isEmpty()) eh.add(h); }
+        JSONArray eip = new JSONArray(), edom = new JSONArray();
+        for (String h : eh) if (h.matches("[0-9.]+|[0-9a-fA-F:]*:[0-9a-fA-F:]*")) eip.put(h); else edom.put("full:" + h);
+        if (edom.length() > 0) all.put(rule("o:" + direct, edom, null)); if (eip.length() > 0) all.put(rule("o:" + direct, null, eip));
         // 11.12: свои правила (как на Windows) — выше правил подписки: блок, напрямую, через сервер
         JSONObject my = set.optJSONObject("rules");
         for (String[] k : new String[][]{{"block", "o:" + block}, {"direct", "o:" + direct}, {"proxy", proxy}}) {

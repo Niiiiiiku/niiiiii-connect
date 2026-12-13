@@ -471,6 +471,10 @@ namespace NiiiiiiGame
             else body = cur;
             // свои списки — выше всего
             var top = new List<D> { new D { { "type", "field" }, { "inboundTag", new List<object> { "api-in" } }, { "outboundTag", "api" } } };
+            // 13.12 (сессия тарифов: в TUN SSH с ПК на входы зависал — адрес входа уходил в туннель): адреса входов всех серверов — напрямую
+            var eh = Srvs.SelectMany(Ends).Select(e => { int k = e.LastIndexOf(':'); return (k > 0 ? e.Substring(0, k) : e).Trim('[', ']'); }).Where(h => h != "").Distinct().ToList();
+            IPAddress eipx; var eip = eh.Where(h => IPAddress.TryParse(h, out eipx)).ToList(); var edom = eh.Where(h => !IPAddress.TryParse(h, out eipx)).Select(h => "full:" + h).ToList();
+            if (edom.Count > 0) top.Add(Rule("o:" + direct, edom, null)); if (eip.Count > 0) top.Add(Rule("o:" + direct, null, eip));
             // свои программы — выше списков сайтов (Xray узнаёт процесс по порту подключения к прокси)
             foreach (var pr in new[] { new { M = "block", T = "o:" + block }, new { M = "direct", T = "o:" + direct }, new { M = "proxy", T = proxyT } })
             {

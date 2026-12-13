@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.17.0")]
+[assembly: AssemblyVersion("1.1.18.0")]
 
 namespace NiiiiiiGame
 {
@@ -445,7 +445,7 @@ namespace NiiiiiiGame
         readonly string[] Args;
         Process xr; bool on, busy, closing, loading, shot, look; DateTime since; long total, tick; string exitInfo = "—";
         Grid PowerBtn, TitleBar, StatsBox, Sheet; Ellipse PowerGlow, PowerBg; Path PowerIcon;
-        TextBlock StatusText, SubText, SpDown, SpUp, SpTotal, ExitText, IncyText, ExitSubPre, ExitSubText; StackPanel ExitSub;
+        TextBlock StatusText, SubText, SpDown, SpUp, SpTotal, ExitText, ExitMs, IncyText, ExitSubPre, ExitSubText; DockPanel ExitSub;
         Border IncyBanner, QuickEmpty, SheetPanel; ListBox LinesList, QuickList; CheckBox OptAuto, OptStart; bool dcWant; TextBox LogBox, SearchBox;
         FrameworkElement PageMain, PageLines, PageSubs, PageLists, PageSet, SetGenPane, SetNetPane, LogPane, CurPage;
         RadioButton SetGenTab, SetNetTab, SetLogTab;
@@ -471,7 +471,7 @@ namespace NiiiiiiGame
             var rd = W.Resources; W.Resources = new ResourceDictionary(); app.Resources = rd;
             PowerBtn = F<Grid>("PowerBtn"); TitleBar = F<Grid>("TitleBar"); PowerGlow = F<Ellipse>("PowerGlow"); PowerBg = F<Ellipse>("PowerBg");
             PowerIcon = F<Path>("PowerIcon"); StatusText = F<TextBlock>("StatusText"); SubText = F<TextBlock>("SubText"); SpDown = F<TextBlock>("SpDown"); SpUp = F<TextBlock>("SpUp");
-            SpTotal = F<TextBlock>("SpTotal"); ExitText = F<TextBlock>("ExitText"); IncyText = F<TextBlock>("IncyText"); IncyBanner = F<Border>("IncyBanner");
+            SpTotal = F<TextBlock>("SpTotal"); ExitText = F<TextBlock>("ExitText"); ExitMs = F<TextBlock>("ExitMs"); IncyText = F<TextBlock>("IncyText"); IncyBanner = F<Border>("IncyBanner");
             LinesList = F<ListBox>("LinesList"); QuickList = F<ListBox>("QuickList"); QuickEmpty = F<Border>("QuickEmpty"); OptAuto = F<CheckBox>("OptAuto");
             OptStart = F<CheckBox>("OptStart"); LogBox = F<TextBox>("LogBox"); SearchBox = F<TextBox>("SearchBox"); StatsBox = F<Grid>("Stats");
             PageMain = F<FrameworkElement>("PageMain"); PageLines = F<FrameworkElement>("PageLines"); PageSet = F<FrameworkElement>("PageSet"); CheckBtn = F<Button>("CheckBtn");
@@ -486,7 +486,7 @@ namespace NiiiiiiGame
             SheetMove = F<TranslateTransform>("SheetMove");
             PowerSpin = F<Ellipse>("PowerSpin"); SpinRot = F<RotateTransform>("SpinRot"); PowerScale = F<ScaleTransform>("PowerScale");
             ChipModeText = F<TextBlock>("ChipModeText");
-            ExitFlag = F<Image>("ExitFlag"); ExitSub = F<StackPanel>("ExitSub"); ExitSubPre = F<TextBlock>("ExitSubPre"); ExitSubText = F<TextBlock>("ExitSubText");
+            ExitFlag = F<Image>("ExitFlag"); ExitSub = F<DockPanel>("ExitSub"); ExitSubPre = F<TextBlock>("ExitSubPre"); ExitSubText = F<TextBlock>("ExitSubText");
             ChartFill = F<Path>("ChartFill"); ChartDown = F<Path>("ChartDown"); ChartUp = F<Path>("ChartUp"); Chart = F<Grid>("Chart"); OptTray = F<CheckBox>("OptTray");
             CurPage = PageMain;
 
@@ -562,6 +562,8 @@ namespace NiiiiiiGame
             OptEnvProxy.Click += (s, e) => SetEnvProxy(OptEnvProxy.IsChecked == true);
             F<Button>("RestartBtn").Click += (s, e) => RestartStale();
             F<Button>("RestartClose").Click += (s, e) => { staleOff = true; F<Border>("RestartBanner").Visibility = Visibility.Collapsed; };
+            F<Button>("UpdYes").Click += (s, e) => UpdInstall();
+            F<Button>("UpdNo").Click += (s, e) => { F<Border>("UpdBanner").Visibility = Visibility.Collapsed; Note("обновление " + updVer + " отложено"); F<TextBlock>("UpdRes").Text = "Версия " + updVer + " скачана. Установить можно здесь"; };
             F<Button>("PlanBtn").Click += (s, e) => { try { if (planUrl != null) Process.Start(planUrl); } catch { } };
             F<Button>("OtherClose").Click += (s, e) => { otherHidden = otherKey; F<Border>("OtherBanner").Visibility = Visibility.Collapsed; };
             OptGames.Click += (s, e) => { S["games"] = OptGames.IsChecked == true; SaveSettings(); Note("игры напрямую: " + (OptGames.IsChecked == true ? "вкл" : "выкл")); ApplySoon(); };
@@ -614,6 +616,8 @@ namespace NiiiiiiGame
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; timer.Tick += (s, e) => Tick(); timer.Start();
             if (!shot) { var ut = new DispatcherTimer { Interval = TimeSpan.FromHours(6) }; ut.Tick += (s, e) => UpdCheck(); ut.Start(); var u0 = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) }; u0.Tick += (s, e) => { u0.Stop(); UpdCheck(); }; u0.Start(); }
             W.Loaded += (s, e) => W.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(Started));
+            if (!shot) RestoreWin();
+            W.SizeChanged += (s, e) => { if ((W.ActualWidth < 465) != exitNarrow && exitFull != "") SetExit(exitFull); };
             if (Array.IndexOf(a, "--autostart") >= 0) { if (Flag("tray", true)) { W.ShowActivated = false; W.Loaded += (s, e) => W.Hide(); } else W.WindowState = WindowState.Minimized; }
             if (shot) { W.WindowStartupLocation = WindowStartupLocation.Manual; W.Left = -3000; W.Top = 0; W.ShowActivated = false; W.ShowInTaskbar = false; }
             if (look) { W.WindowStartupLocation = WindowStartupLocation.Manual; W.Left = 60; W.Top = 40; W.ShowActivated = true; W.ShowInTaskbar = false; W.Topmost = true; }
@@ -730,6 +734,53 @@ namespace NiiiiiiGame
                 QuickList.Visibility = Lines.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             }
             finally { loading = was; }
+        }
+        // 13.12 (владелец: «размер окна можно увеличить и запоминать положение/размер после изменения»): «win» в settings.json —
+        // левый край, верх, ширина, высота (обычного, не развёрнутого окна) и 1, если развёрнуто; пишется через 0,7 с после перемещения
+        // или изменения размера. При запуске — только если окно хотя бы частью попадает на нынешние экраны (монитор могли отключить)
+        // 13.12: в узком окне обрезается название страны, а «· N мс» остаётся видно всегда
+        // окно уже 465: страну видно по флагу — остаются только миллисекунды
+        string exitFull = ""; bool exitNarrow;
+        void SetExit(string t)
+        {
+            exitFull = t; exitNarrow = W.ActualWidth > 0 && W.ActualWidth < 465;
+            int k = t.LastIndexOf(" · "); bool ms = k > 0 && t.EndsWith(" мс");
+            ExitText.Text = !ms ? t : exitNarrow ? "" : t.Substring(0, k); ExitMs.Text = !ms ? "" : exitNarrow ? t.Substring(k + 3) : t.Substring(k);
+        }
+        DispatcherTimer winT;
+        void RestoreWin()
+        {
+            try
+            {
+                var a = Txt("win", "").Split(',');
+                if (a.Length >= 5)
+                {
+                    var ci = System.Globalization.CultureInfo.InvariantCulture;
+                    double l = double.Parse(a[0], ci), t = double.Parse(a[1], ci), w = Math.Max(W.MinWidth, double.Parse(a[2], ci)), h = Math.Max(W.MinHeight, double.Parse(a[3], ci));
+                    double vl = SystemParameters.VirtualScreenLeft, vt = SystemParameters.VirtualScreenTop, vr = vl + SystemParameters.VirtualScreenWidth, vb = vt + SystemParameters.VirtualScreenHeight;
+                    if (l + w - 80 > vl && l + 80 < vr && t + 20 > vt && t + 40 < vb)
+                    {
+                        W.WindowStartupLocation = WindowStartupLocation.Manual; W.Left = l; W.Top = t;
+                        W.Width = Math.Min(w, vr - vl); W.Height = Math.Min(h, vb - vt);
+                    }
+                    if (a[4] == "1") W.WindowState = WindowState.Maximized;
+                }
+            }
+            catch { }
+            winT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) }; winT.Tick += (s, e) => { winT.Stop(); SaveWin(); };
+            W.LocationChanged += (s, e) => { winT.Stop(); winT.Start(); };
+            W.SizeChanged += (s, e) => { winT.Stop(); winT.Start(); };
+            W.StateChanged += (s, e) => { winT.Stop(); winT.Start(); };
+        }
+        void SaveWin()
+        {
+            if (!W.IsVisible || W.WindowState == WindowState.Minimized) return;
+            bool mx = W.WindowState == WindowState.Maximized;
+            var r = mx ? W.RestoreBounds : new Rect(W.Left, W.Top, W.ActualWidth, W.ActualHeight);
+            if (r.IsEmpty || double.IsNaN(r.Left) || r.Width < 100) return;
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var v = string.Join(",", new[] { r.Left, r.Top, r.Width, r.Height }.Select(x => Math.Round(x).ToString(ci))) + "," + (mx ? "1" : "0");
+            if (Txt("win", "") != v) { S["win"] = v; SaveSettings(); }
         }
         void MaxToggle() { W.WindowState = W.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; }
         // плавная прокрутка колёсиком: ближайший к курсору список или страница, который ещё может прокрутиться в эту сторону
@@ -892,7 +943,7 @@ namespace NiiiiiiGame
         string planUrl;
         static string Gb(long u, long t)        // «345 из 400 ГБ»: тарифы в целых гигабайтах, дробь — только меньше 10
         {
-            Func<long, string> g = v => { double d = v / 1e9;     // 12.12: ГБ как у сервера и кабинета
+            Func<long, string> g = v => { double d = v / 1073741824.0;     // 13.12 (владелец: «Да, вариант 1»): ГБ = 1024³ байт, как у сервера и сторонних приложений
                 return d < 10 ? d.ToString("0.#", new System.Globalization.CultureInfo("ru-RU")) : Math.Round(d).ToString(); };
             return g(u) + " из " + g(t) + " ГБ";
         }
@@ -998,7 +1049,7 @@ namespace NiiiiiiGame
             if (!string.IsNullOrEmpty(x.Error)) return "не обновилась";
             var ru = new System.Globalization.CultureInfo("ru-RU"); var p = new List<string>();
             if (x.Expire > 0) { var d = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(x.Expire).ToLocalTime(); p.Add(d <= DateTime.Now ? "срок закончился" : "до " + d.AddSeconds(-1).ToString("d MMMM", ru)); }
-            if (x.Total > 0) p.Add(((x.Up + x.Down) / 1e9).ToString("0.#", ru) + " из " + (x.Total / 1e9).ToString("0.#", ru) + " ГБ");
+            if (x.Total > 0) p.Add(((x.Up + x.Down) / 1073741824.0).ToString("0.#", ru) + " из " + (x.Total / 1073741824.0).ToString("0.#", ru) + " ГБ");
             if (p.Count == 0 && x.Updated > 0) p.Add("обновлена " + Ago(x.Updated));
             return string.Join(" · ", p);
         }
@@ -1499,7 +1550,7 @@ namespace NiiiiiiGame
         }
         async void Check()
         {
-            CheckBtn.IsEnabled = false; ExitText.Text = "Проверяю…"; ExitSub.Visibility = Visibility.Collapsed;
+            CheckBtn.IsEnabled = false; SetExit("Проверяю…"); ExitSub.Visibility = Visibility.Collapsed;
             bool via = on; int hp = curHttp;
             var res = await Task.Run(() =>
             {
@@ -1517,7 +1568,7 @@ namespace NiiiiiiGame
                 if (main[0] != "?") { ExitFlag.Source = Ui.Flag(main[0]); ExitFlag.Visibility = Visibility.Visible; } else ExitFlag.Visibility = Visibility.Collapsed;
                 exitInfo = Country(main[0]) + " · " + main[1] + " мс";
             }
-            ExitText.Text = exitInfo;
+            SetExit(exitInfo);
             if (sub != null)
             {
                 ExitSubPre.Text = sub;
@@ -1545,7 +1596,7 @@ namespace NiiiiiiGame
             var res = await Task.Run(() => urls.Select(u => { string r = null; for (int i = 0; i < 3; i++) { r = one(u); if (!r.Contains("ОШИБКА")) break; Thread.Sleep(1500); } return r; }).ToList());
             foreach (var r in res) Note("проверка: " + r);
             int bad = res.Count(r => r.Contains("ОШИБКА"));
-            if (bad > 0 && on) { ExitText.Text = "Нет связи"; ExitFlag.Visibility = Visibility.Collapsed; ExitSub.Visibility = Visibility.Collapsed; Toast("Нет связи через сервер", "Подробности в журнале"); Toast2("Нет связи через сервер. Попробуйте другой.", true); }
+            if (bad > 0 && on) { SetExit("Нет связи"); ExitFlag.Visibility = Visibility.Collapsed; ExitSub.Visibility = Visibility.Collapsed; Toast("Нет связи через сервер", "Подробности в журнале"); Toast2("Нет связи через сервер. Попробуйте другой.", true); }
             else Check();
         }
         static string Country(string c, bool lower) { var r = Country(c); return lower ? r : r; }
@@ -1562,7 +1613,6 @@ namespace NiiiiiiGame
         void Tick()
         {
             tick++;
-            if (updSetup != null && tick % 5 == 0) { updOff = on || busy ? 0 : updOff + 5; if (updOff >= 60 || (on && !busy && IdleSec() >= 600)) UpdInstall(); }
             if (!shot) { var f = P("add-link.txt"); if (System.IO.File.Exists(f)) { string u = null; try { u = System.IO.File.ReadAllText(f).Trim(); System.IO.File.Delete(f); } catch { } if (u != null) DeepAdd(u); } }
             if (tick % 3 == 0 && !shot) Incy();
             if (on && !busy)
@@ -1693,6 +1743,7 @@ namespace NiiiiiiGame
             Tray = new WF.NotifyIcon { Visible = true, Text = "Niiiiii Connect" };
             try { Tray.Icon = SD.Icon.ExtractAssociatedIcon(Exe); } catch { Tray.Icon = SD.SystemIcons.Application; }
             MakeTrayMenu();
+            Tray.BalloonTipClicked += (s, e) => W.Dispatcher.BeginInvoke(new Action(ShowWin));
             Tray.MouseUp += (s, e) =>
             {
                 if (e.Button == WF.MouseButtons.Left) W.Dispatcher.BeginInvoke(new Action(ShowWin));
@@ -1944,7 +1995,7 @@ namespace NiiiiiiGame
         // 11.12, 1.1.10: автообновление. Установленная программа сама скачивает новый выпуск с GitHub, сверяет SHA-256
         // по списку сумм выпуска и ставит его, когда минуту не подключена или 10 минут никто не трогает компьютер (тогда переподключается).
         // Переносная (не в папке установщика) только сообщает о новой версии.
-        const string Repo = "Niiiiiiku/niiiiii-connect"; string updSetup, updVer; bool updBusy; int updOff;
+        const string Repo = "Niiiiiiku/niiiiii-connect"; string updSetup, updVer; bool updBusy;
         static bool Installed { get { try { return string.Equals(System.IO.Path.GetDirectoryName(Exe), System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Niiiiii Connect"), StringComparison.OrdinalIgnoreCase); } catch { return false; } } }
         const string SignMod = "86E85FAC01A6CDFEBABB21BD16E25C4FCC419FE9DFC025583C6DA22766981901AE04FD0F44496049D6100CE1861002ED4BA6F3E4EC0B91748EB4949E3510028258DC17121739252DCDE8EB074B272772A7216BECC2DAEBEF925F98652AC8D1ECA867D1F6E4B091FE90E3FE74980767E008E01A46CEE55446A9D16157BBF32AF34D7E7268A0D2089D98A4F7753ED461549CBFF738B903798594ADFEEDC4E4A0BDA8CE5B0FE41729944A2AA76AB0773335D48B07CAB7B9673056BB569148CD71D8A443412728C1C011FF31DD50F616580D046873848CAABF553DCDC1E1A4245C5BAD9C7D666FD032917B33ABDAD3926682A7C8E7F0282F25F50F91AE5BBD7266997A3C1AE91FF0303ABA70729EFE6B6B9DB00BC0E2CEEE15C2915742EDBD9B6C7BEEB983DB5157908874177A2632DEC6C83E43A35647D948922039E517B17B342A97BE19D2E5774DCB612A3443E4B4B951335F6DAADD2663A55322CA5DB1441E16F91E4302EBEBF58D03FCFAE4925C5104F1D70BC843351380E40CC328FB6D091F";      // открытый ключ подписи выпусков (apps/publish/release-sign.pub), RSA-3072, e=65537
         static bool SignOk(byte[] data, byte[] sig)
@@ -1980,6 +2031,7 @@ namespace NiiiiiiGame
         {
             var res = F<TextBlock>("UpdRes");
             if (manual && updSetup != null) { UpdInstall(); return; }
+            if (!manual && updSetup != null) { UpdAsk(); return; }          // 13.12: скачанное, но отложенное — напомнить раз в 6 часов
             if (shot || updBusy || updSetup != null || (!manual && !Flag("autoupd", true))) return; updBusy = true;
             if (manual) { res.Text = "Проверяю…"; F<Button>("UpdNowBtn").IsEnabled = false; }
             try
@@ -2004,14 +2056,25 @@ namespace NiiiiiiGame
                 });
                 if (r == null) { if (manual) res.Text = "У вас последняя версия " + cur.Major + "." + cur.Minor + "." + cur.Build; return; }
                 if (r[1] == "") { Note("есть версия " + r[0]); if (manual) res.Text = "Есть версия " + r[0] + ": скачайте установщик на GitHub"; if (Txt("updSaid", "") != r[0]) { S["updSaid"] = r[0]; SaveSettings(); Toast2("Вышла версия " + r[0] + ": скачайте установщик на GitHub, дальше программа будет обновляться сама"); } return; }
-                updVer = r[0]; updSetup = r[1]; updOff = 0; Note("обновление " + updVer + " скачано и проверено, поставлю, когда будет можно");
-                if (manual) { res.Text = "Ставлю версию " + updVer + "…"; updBusy = false; UpdInstall(); }
+                updVer = r[0]; updSetup = r[1]; Note("обновление " + updVer + " скачано и проверено, спрашиваю, ставить ли");
+                if (manual) res.Text = "Найдена версия " + updVer + ". Установить?";
+                UpdAsk();
             }
             catch (Exception e) { Note("проверка обновлений: " + e.Message); if (manual) res.Text = "Не удалось проверить: " + e.Message; }
             finally { updBusy = false; if (manual) F<Button>("UpdNowBtn").IsEnabled = true; }
         }
+        // 13.12 (владелец: «после проверки должны быть уведомления об установке да/нет»): раньше скачанное ставилось само, когда
+        // компьютер свободен; теперь — полоса «Вышла версия … Установить? [Установить] [Не сейчас]», а если окно в трее — уведомление
+        void UpdAsk()
+        {
+            if (updSetup == null) return;
+            F<TextBlock>("UpdText").Text = "Вышла версия " + updVer + ". Установить сейчас? Программа перезапустится" + (on ? ", подключение восстановится сама." : ".");
+            F<Border>("UpdBanner").Visibility = Visibility.Visible; F<Button>("UpdNowBtn").Content = "Установить";
+            if (!W.IsVisible || W.WindowState == WindowState.Minimized) Toast("Вышла версия " + updVer, "Нажмите, чтобы открыть программу и установить");
+        }
         void UpdInstall()
         {
+            F<Border>("UpdBanner").Visibility = Visibility.Collapsed;
             var f = updSetup; updSetup = null; if (f == null || !System.IO.File.Exists(f)) return;
             Note("ставлю обновление " + updVer + (on ? " и переподключаюсь" : ""));
             try { Process.Start(new ProcessStartInfo(f, "/quiet /run" + (W.IsVisible ? "" : " /hidden") + (on ? " /connect" : "")) { UseShellExecute = false }); }
@@ -2519,6 +2582,8 @@ namespace NiiiiiiGame
         async Task Shot()
         {
             string path = Args[Array.IndexOf(Args, look ? "--look" : "--shot") + 1]; int ti = Array.IndexOf(Args, "--tab"); int tab = ti >= 0 ? int.Parse(Args[ti + 1]) : 0;
+            if (Array.IndexOf(Args, "--upd") >= 0) { updVer = "1.1.18"; updSetup = "x"; UpdAsk(); }     // 13.12: снимок полосы обновления
+            if (Array.IndexOf(Args, "--cfg") >= 0) { var l0 = Selected() ?? Lines.FirstOrDefault(); var sv0 = l0 == null ? null : St.Srvs.FirstOrDefault(x => x.Key == l0.Key); string g0; if (sv0 != null) System.IO.File.WriteAllText(path + ".json", Store.Json(St.Build(sv0, MakeOpt(), out g0)), new UTF8Encoding(false)); }     // 13.12: конфиг выбранного сервера — для проверки правил
             if (Array.IndexOf(Args, "--delay") >= 0)      // 13.12: проверка реальной задержки на настоящих серверах — путь.txt: имя, мс, сколько шёл замер
             {
                 var src = await Task.Run(() => Phys()); var o = MakeOpt(); var sb = new StringBuilder();
@@ -2539,10 +2604,10 @@ namespace NiiiiiiGame
             {
                 discordOn = true; on = true; since = DateTime.Now.AddSeconds(-754); SetOn(); SubText.Text = "00:12:34 · " + (Selected() != null ? Selected().Name : "");
                 var rnd = new Random(7); for (int k = 0; k < 60; k++) Push(1.2e6 + 1.6e6 * Math.Abs(Math.Sin(k / 6.0)) + rnd.NextDouble() * 6e5, 6e4 + rnd.NextDouble() * 1.2e5);
-                ExitFlag.Source = Ui.Flag("PL"); ExitFlag.Visibility = Visibility.Visible; SpDown.Text = "24.6 Мбит/с"; SpUp.Text = "1.2 Мбит/с"; SpTotal.Text = "312 МБ"; ExitText.Text = "Польша · 184 мс";
+                ExitFlag.Source = Ui.Flag("PL"); ExitFlag.Visibility = Visibility.Visible; SpDown.Text = "24.6 Мбит/с"; SpUp.Text = "1.2 Мбит/с"; SpTotal.Text = "312 МБ"; SetExit("Польша · 184 мс");
                 if (Array.IndexOf(Args, "--split") >= 0) { ExitSubPre.Text = "Остальное:"; ExitSubText.Text = " Россия"; ExitSub.Visibility = Visibility.Visible; }
             }
-            else { ExitText.Text = "Россия · 42 мс"; ExitFlag.Source = Ui.Flag("RU"); ExitFlag.Visibility = Visibility.Visible; }
+            else { SetExit("Россия · 42 мс"); ExitFlag.Source = Ui.Flag("RU"); ExitFlag.Visibility = Visibility.Visible; }
             if (Array.IndexOf(Args, "--tunon") >= 0) { OptTun.IsChecked = true; TunPillUpd(); }
             if (Array.IndexOf(Args, "--stale") >= 0) { F<TextBlock>("RestartText").Text = "Telegram, Python открыты до подключения и идут мимо сервера. Перезапустить?"; F<Border>("RestartBanner").Visibility = Visibility.Visible; }
             if (Array.IndexOf(Args, "--other") >= 0) ShowOthers(new[] { "Happ, WireGuard", "1" });
@@ -2555,6 +2620,8 @@ namespace NiiiiiiGame
             if (Array.IndexOf(Args, "--addmenu") >= 0) AddMenu(F<Button>("AddMenuBtn"));
             if (Array.IndexOf(Args, "--appmenu") >= 0) { await Task.Delay(300); AppAddMenu(F<Button>("AppAddBtn")); }
             if (Array.IndexOf(Args, "--max") >= 0) W.WindowState = WindowState.Maximized;
+            int wn = Array.IndexOf(Args, "--w"); if (wn >= 0) { W.Width = int.Parse(Args[wn + 1]); W.UpdateLayout(); }       // 13.12: снимок при узком окне
+            if (Array.IndexOf(Args, "--longexit") >= 0) { SetExit("Нидерланды · 1234 мс"); ExitSubPre.Text = "Остальное:"; ExitSubText.Text = " Россия"; ExitSub.Visibility = Visibility.Visible; }
             SD.Rectangle? trayShot = null; var pt0 = SD.Point.Empty;
             if (Array.IndexOf(Args, "--tray") >= 0)
             {   // меню значка у часов, будто щёлкнули правой кнопкой у правого нижнего угла экрана
