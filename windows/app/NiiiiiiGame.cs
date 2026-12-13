@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.15.0")]
+[assembly: AssemblyVersion("1.1.16.0")]
 
 namespace NiiiiiiGame
 {
@@ -55,6 +55,7 @@ namespace NiiiiiiGame
         public string GroupInfo { get; set; }     // 12.12: тариф или «обновлена …» у подписки — в заголовке группы «Все серверы»
         public ImageSource FlagImage { get; set; }
         public string File, Host, Full, Key, Kind, SubId;
+        public List<string> Ends;     // 13.12: все входы сервера, пинг — лучший
         public int Port;
         public bool Lock, Udp;
         string ping = "";
@@ -647,7 +648,7 @@ namespace NiiiiiiGame
                     var sub = St.Get(sv.Sub); bool ours = sub != null && OurSub(sub.Url);
                     string code; bool lk; var name = SplitName(sv.Name, out code, out lk);
                     name = Regex.Replace(name, "^Строго:\\s*", "");
-                    var l = new Line { Name = name, Code = code, Key = sv.Key, Full = sv.Name, Host = sv.Host, Port = sv.Port, Lock = lk, Kind = sv.Kind ?? "", SubId = sv.Sub, GroupInfo = SubShort(sub) };
+                    var l = new Line { Name = name, Code = code, Key = sv.Key, Full = sv.Name, Host = sv.Host, Port = sv.Port, Lock = lk, Kind = sv.Kind ?? "", SubId = sv.Sub, GroupInfo = SubShort(sub), Ends = Store.Ends(sv) };
                     l.Udp = l.Kind.StartsWith("Hysteria");
                     l.FlagImage = Ui.Flag(code);
                     if (ours)
@@ -1066,21 +1067,21 @@ namespace NiiiiiiGame
             if (pinging) return; pinging = true;
             try
             {
-                var src = on && curTun ? await Task.Run(() => Phys()) : null;
+                var src = on && curTun ? await Task.Run(() => Phys()) : null; var memo = new System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<int>>();
                 await Task.WhenAll(Lines.ToList().Select(async line =>
                 {
                     if (!quiet || string.IsNullOrEmpty(line.Ping)) { line.Ping = "…"; line.PingBrush = Ui.Mut; }
-                    int ms = await Task.Run(() => LinePing(line, src));
+                    int ms = await Task.Run(() => LinePing(line, src, memo));
                     line.Ping = ms < 0 ? "нет связи" : ms + " мс"; line.PingBrush = ms < 0 ? Ui.Bad : ms < 80 ? Ui.Good : ms < 200 ? Ui.Warn : Ui.Bad;
                 }));
                 // без ответа — ещё раз через 3 с: сразу после запуска Windows сеть и DNS бывают ещё не готовы
                 var miss = Lines.Where(l => l.Ping == "нет связи").ToList();
                 if (miss.Count > 0)
                 {
-                    await Task.Delay(3000);
+                    await Task.Delay(3000); memo = new System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<int>>();
                     await Task.WhenAll(miss.Select(async line =>
                     {
-                        int ms = await Task.Run(() => LinePing(line, src));
+                        int ms = await Task.Run(() => LinePing(line, src, memo));
                         if (ms >= 0) { line.Ping = ms + " мс"; line.PingBrush = ms < 80 ? Ui.Good : ms < 200 ? Ui.Warn : Ui.Bad; }
                     }));
                 }
@@ -1117,13 +1118,20 @@ namespace NiiiiiiGame
             }
             return null;
         }
-        static int LinePing(Line l, Src src)
+        static int LinePing(Line l, Src src, System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<int>> memo)
         {
-            var ip = Resolve(l.Host); if (ip == null) return -1;
+            var ends = l.Ends != null && l.Ends.Count > 0 ? l.Ends : new List<string> { l.Host + ":" + l.Port };
+            var res = ends.AsParallel().Select(e => memo.GetOrAdd((l.Udp ? "u:" : "t:") + e, k => new Lazy<int>(() => EndPing(e, l.Udp, src))).Value).ToList();
+            return res.Where(x => x >= 0).DefaultIfEmpty(-1).Min();
+        }
+        static int EndPing(string e, bool udp, Src src)
+        {
+            int c = e.LastIndexOf(':'); if (c <= 0) return -1; int port; if (!int.TryParse(e.Substring(c + 1), out port)) return -1;
+            var ip = Resolve(e.Substring(0, c).Trim('[', ']')); if (ip == null) return -1;
             int best = -1;
             for (int i = 0; i < 2; i++)
             {
-                int ms = l.Udp ? Icmp(ip, src) : TcpPing(ip, l.Port, src);
+                int ms = udp ? Icmp(ip, src) : TcpPing(ip, port, src);
                 if (ms >= 0 && (best < 0 || ms < best)) best = ms;
             }
             return best;

@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.15"
+VER = "1.1.16"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -147,6 +147,17 @@ def entry(c):
         v = (s.get("vnext") or s.get("servers") or [s])[0]
         if isinstance(v, dict) and v.get("address"): return str(v["address"]), port(v.get("port"))
     return "", 0
+
+
+def ends(x):
+    """13.12 (владелец: «должен брать пинг текущего сервера»): все входы сервера из JSON (у Niiiiii VPS — МСК и НСК); пинг — лучший"""
+    r = []
+    for o in ((x.get("json") or {}).get("outbounds") or []):
+        if not isinstance(o, dict) or o.get("protocol") in ("freedom", "blackhole", "dns", "loopback"): continue
+        s = o.get("settings") or {}
+        for v in (s.get("vnext") or []) + (s.get("servers") or []) or [s]:
+            if isinstance(v, dict) and v.get("address") and (str(v["address"]), port(v.get("port"))) not in r: r.append((str(v["address"]), port(v.get("port"))))
+    return r or ([(x.get("host"), x.get("port"))] if x.get("host") else [])
 
 
 def uniq(n, have):
@@ -671,14 +682,13 @@ def state():
 
 
 def ping_all():
-    hosts = {}
-    for x in ST.srvs: hosts.setdefault((x.get("host"), x.get("port")), []).append(srvkey(x))
-    def one(hp, keys):
-        m = min([v for v in (tcp_ms(hp[0], hp[1], 2.5) for _ in range(2)) if v is not None], default=None) if hp[0] else None
-        for k in keys: PINGS[k] = m
-    th = [threading.Thread(target=one, args=(hp, k), daemon=True) for hp, k in hosts.items()]
+    by = {srvkey(x): ends(x) for x in ST.srvs}; res = {}
+    def one(hp):
+        res[hp] = min([v for v in (tcp_ms(hp[0], hp[1], 2.5) for _ in range(2)) if v is not None], default=None) if hp[0] else None
+    th = [threading.Thread(target=one, args=(hp,), daemon=True) for hp in {e for v in by.values() for e in v}]
     for t in th: t.start()
     for t in th: t.join(8)
+    for k, v in by.items(): PINGS[k] = min([res[e] for e in v if res.get(e) is not None], default=None)
 
 
 class H(BaseHTTPRequestHandler):
