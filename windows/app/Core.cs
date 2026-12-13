@@ -542,7 +542,7 @@ namespace NiiiiiiGame
             c["log"] = new D { { "loglevel", o.Log }, { "error", o.LogFile }, { "access", "none" } };
             return c;
         }
-        static Opt Clone(Opt o, string mode)
+        public static Opt Clone(Opt o, string mode)
         {
             return new Opt { Socks = o.Socks, Http = o.Http, Api = o.Api, MuxN = o.MuxN, Lan = o.Lan, Sniff = o.Sniff, Mux = o.Mux, Frag = o.Frag, Mode = mode, Ds = o.Ds,
                 DnsRemote = o.DnsRemote, DnsLocal = o.DnsLocal, FragLen = o.FragLen, FragInt = o.FragInt, Log = o.Log, LogFile = o.LogFile };

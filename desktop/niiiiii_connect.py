@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.16"
+VER = "1.1.17"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -670,6 +670,77 @@ def upd_loop():
         upd_check(); time.sleep(3 * 3600)
 ST = CORE = None
 PINGS = {}
+REAL = {}          # 13.12: srvkey -> время замера реальной задержки (быстрый пинг её 10 минут не перезаписывает)
+
+
+def phys_iface():
+    """настоящий сетевой интерфейс (для замера в режиме TUN): Linux — маршрут по умолчанию не через tun, macOS — route get default"""
+    try:
+        if MAC:
+            r = run("route", "-n", "get", "default", t=3); m = re.search(r"interface:\s*(\S+)", r.stdout if r else "")
+            return m[1] if m and not m[1].startswith("utun") else None
+        r = run("ip", "-4", "route", "show", "default", t=3)
+        for m in re.finditer(r"dev (\S+)", r.stdout if r else ""):
+            if not re.match(r"(tun|Niiiiii|utun|wg)", m[1]): return m[1]
+    except Exception: pass
+    return None
+
+
+def real_delay(sv, ifn=None):
+    """13.12 (владелец выбрал «Реальная задержка»): за сколько мс через сервер открывается gstatic generate_204 — временное ядро
+    с конфигом «Весь трафик» и единственным входом HTTP-прокси с паролем на 127.0.0.1. None — не открылось"""
+    import copy, tempfile
+    xr = xray_path()
+    if not xr: return None
+    st2 = copy.copy(ST); st2.set = dict(ST.set, mode="global")
+    c = build(st2, sv); prt = free_port(); user, pw = secrets.token_hex(6), secrets.token_hex(16)
+    c["inbounds"] = [{"tag": "rd-in", "protocol": "http", "listen": "127.0.0.1", "port": prt, "settings": {"accounts": [{"user": user, "pass": pw}]}}]
+    for k in ("api", "stats", "policy"): c.pop(k, None)
+    rt = c.get("routing") or {}; rt["rules"] = [r for r in rt.get("rules", []) if "inboundTag" not in r]
+    c["log"] = {"loglevel": "none"}
+    if ifn:
+        for ob in c.get("outbounds", []):
+            if ob.get("protocol") in ("blackhole", "dns"): continue
+            so = ob.setdefault("streamSettings", {}).setdefault("sockopt", {})
+            if "dialerProxy" not in so: so["interface"] = ifn
+    fd, f = tempfile.mkstemp(prefix="nc-rd-", suffix=".json"); os.close(fd)
+    with open(f, "w", encoding="utf-8") as h: json.dump(c, h)
+    env = dict(os.environ, XRAY_LOCATION_ASSET=os.path.dirname(xr) if os.path.exists(os.path.join(os.path.dirname(xr), "geoip.dat")) else P("bin"))
+    p = subprocess.Popen([xr, "run", "-config", f], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        for _ in range(30):
+            if p.poll() is not None: return None
+            if tcp_ms("127.0.0.1", prt, 0.3) is not None: break
+            time.sleep(0.15)
+        else: return None
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({"https": f"http://{user}:{pw}@127.0.0.1:{prt}", "http": f"http://{user}:{pw}@127.0.0.1:{prt}"}))
+        best = None
+        for _ in range(2):
+            t = time.time()
+            try:
+                with op.open(urllib.request.Request("https://www.gstatic.com/generate_204", headers={"Connection": "close"}), timeout=6) as r:
+                    if r.status in (200, 204): ms = int((time.time() - t) * 1000); best = ms if best is None else min(best, ms)
+            except Exception: pass
+        return best
+    finally:
+        try: p.kill(); p.wait(3)
+        except Exception: pass
+        try: os.remove(f)
+        except OSError: pass
+
+
+def delay_all():
+    ifn = phys_iface() if ST.set.get("tun") and CORE.on else None
+    sem = threading.Semaphore(4)
+    def one(x):
+        with sem:
+            k = srvkey(x)
+            try: PINGS[k] = real_delay(x, ifn)
+            except Exception: PINGS[k] = None
+            REAL[k] = time.time()
+    th = [threading.Thread(target=one, args=(x,), daemon=True) for x in list(ST.srvs)]
+    for t in th: t.start()
+    for t in th: t.join(40)
 
 
 def state():
@@ -677,7 +748,7 @@ def state():
     for sb in st.subs:
         subs.append({**{k: sb.get(k) for k in ("id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support")}, "ours": ours(sb.get("url") or "")})
     return {"ver": VER, "os": OS_NAME, "on": CORE.on, "since": CORE.since, "line": st.set.get("line"), "set": {k: st.set.get(k) for k in ("mode", "tun", "socks", "http", "hwid", "auto", "autoupd", "rules")}, "upd": UPD,
-            "subs": subs, "srvs": [{"key": srvkey(x), "name": x["name"], "kind": x.get("kind", ""), "sub": x["sub"], "ping": PINGS.get(srvkey(x))} for x in st.srvs],
+            "subs": subs, "srvs": [{"key": srvkey(x), "name": x["name"], "kind": x.get("kind", ""), "sub": x["sub"], "ping": PINGS.get(srvkey(x)), "real": srvkey(x) in REAL} for x in st.srvs],
             "core": bool(xray_path())}
 
 
@@ -688,7 +759,8 @@ def ping_all():
     th = [threading.Thread(target=one, args=(hp,), daemon=True) for hp in {e for v in by.values() for e in v}]
     for t in th: t.start()
     for t in th: t.join(8)
-    for k, v in by.items(): PINGS[k] = min([res[e] for e in v if res.get(e) is not None], default=None)
+    for k, v in by.items():
+        if time.time() - REAL.get(k, 0) > 600: PINGS[k] = min([res[e] for e in v if res.get(e) is not None], default=None)
 
 
 class H(BaseHTTPRequestHandler):
@@ -726,6 +798,7 @@ class H(BaseHTTPRequestHandler):
             with ST.lock: ST.srvs = [x for x in ST.srvs if not (x["sub"] == MANUAL and srvkey(x) == str(a.get("key")))]
             ST.save()
         elif p == "/api/ping": ping_all()
+        elif p == "/api/delay": delay_all()          # 13.12: реальная задержка
         elif p == "/api/select":
             ST.set["line"] = str(a.get("key")); ST.save()
             if CORE.on: err = CORE.connect(ST.set["line"])

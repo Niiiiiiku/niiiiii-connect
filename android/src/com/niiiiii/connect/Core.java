@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.1.16";
+    public static final String VER = "1.1.17";
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
     // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
@@ -54,6 +54,7 @@ public final class Core {
     public JSONArray subs, srvs;
     public JSONObject set;
     public final Map<String, Integer> pings = new ConcurrentHashMap<>();
+    public final Map<String, Long> realAt = new ConcurrentHashMap<>();     // 13.12: когда мерили реальную задержку — быстрый пинг её 10 минут не перезаписывает
     static Core inst;
 
     public static synchronized Core get(Context c) { if (inst == null) inst = new Core(c.getApplicationContext()); return inst; }
@@ -439,10 +440,11 @@ public final class Core {
     }
 
     /** конфиг для ядра: свой вход tun (VPN Android) и SOCKS для проверки */
-    public JSONObject build(JSONObject sv) throws Exception {
+    public JSONObject build(JSONObject sv) throws Exception { return build(sv, set.optString("mode", "sub")); }
+    JSONObject build(JSONObject sv, String mode) throws Exception {
         JSONObject sb = sub(sv.optString("sub")); JSONObject prof = sb != null ? sb.optJSONObject("routing") : null;
         if (prof == null) for (int i = 0; i < subs.length() && prof == null; i++) prof = subs.getJSONObject(i).optJSONObject("routing");
-        String mode = set.optString("mode", "sub"); JSONObject c; String proxy;
+        JSONObject c; String proxy;
         if (sv.has("json")) {
             c = new JSONObject(sv.getJSONObject("json").toString()); c.remove("meta"); c.remove("remarks");
             JSONObject rt = c.optJSONObject("routing"); if (rt == null) c.put("routing", rt = new JSONObject());
@@ -540,7 +542,33 @@ public final class Core {
             t.start(); th.add(t);
         }
         for (Thread t : th) try { t.join(8000); } catch (InterruptedException ignored) { }
-        for (Map.Entry<String, List<String>> b : by.entrySet()) { Integer m = null; for (String hp : b.getValue()) { Integer v = res.get(hp); if (v != null && (m == null || v < m)) m = v; } if (m == null) pings.remove(b.getKey()); else pings.put(b.getKey(), m); }
+        for (Map.Entry<String, List<String>> b : by.entrySet()) { Long ra = realAt.get(b.getKey()); if (ra != null && System.currentTimeMillis() - ra < 600000) continue; Integer m = null; for (String hp : b.getValue()) { Integer v = res.get(hp); if (v != null && (m == null || v < m)) m = v; } if (m == null) pings.remove(b.getKey()); else pings.put(b.getKey(), m); }
+    }
+    /** 13.12 (владелец выбрал «Реальная задержка»): за сколько мс через сервер открывается gstatic generate_204 — libv2ray
+     *  поднимает временное ядро без входов (конфиг «Весь трафик»); приложение само идёт мимо VPN, так что меряется настоящая сеть */
+    static boolean env;
+    public void delayAll() {
+        synchronized (Core.class) { if (!env) { try { libv2ray.Libv2ray.initCoreEnv(dir.getAbsolutePath(), ""); } catch (Throwable ignored) { } env = true; } }
+        final java.util.concurrent.Semaphore gate = new java.util.concurrent.Semaphore(4); List<Thread> th = new ArrayList<>();
+        for (int i = 0; i < srvs.length(); i++) {
+            final JSONObject s = srvs.optJSONObject(i); if (s == null) continue; final String k = key(s);
+            Thread t = new Thread(() -> {
+                try { gate.acquire(); } catch (InterruptedException e) { return; }
+                try {
+                    JSONObject c = build(s, "global"); c.remove("inbounds"); c.remove("api"); c.remove("stats"); c.remove("policy");
+                    c.put("log", new JSONObject().put("loglevel", "none"));
+                    JSONObject rt = c.optJSONObject("routing"); JSONArray rr = rt != null ? rt.optJSONArray("rules") : null, keep = new JSONArray();
+                    for (int j = 0; rr != null && j < rr.length(); j++) if (!rr.getJSONObject(j).has("inboundTag")) keep.put(rr.getJSONObject(j));
+                    if (rt != null) rt.put("rules", keep);
+                    Integer best = null;
+                    for (int j = 0; j < 2; j++) try { long v = libv2ray.Libv2ray.measureOutboundDelay(c.toString(), "https://www.gstatic.com/generate_204"); if (v > 0 && (best == null || v < best)) best = (int) v; } catch (Throwable ignored) { }
+                    if (best == null) pings.remove(k); else pings.put(k, best);
+                } catch (Throwable e) { pings.remove(k); }
+                finally { realAt.put(k, System.currentTimeMillis()); gate.release(); }
+            });
+            t.start(); th.add(t);
+        }
+        for (Thread t : th) try { t.join(40000); } catch (InterruptedException ignored) { }
     }
     static Integer tcp(String host, int port) {
         if (host.isEmpty()) return null;

@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.16.0")]
+[assembly: AssemblyVersion("1.1.17.0")]
 
 namespace NiiiiiiGame
 {
@@ -56,6 +56,7 @@ namespace NiiiiiiGame
         public ImageSource FlagImage { get; set; }
         public string File, Host, Full, Key, Kind, SubId;
         public List<string> Ends;     // 13.12: все входы сервера, пинг — лучший
+        public DateTime RealAt;       // 13.12: когда мерили реальную задержку — быстрый пинг её 10 минут не перезаписывает
         public int Port;
         public bool Lock, Udp;
         string ping = "";
@@ -533,7 +534,7 @@ namespace NiiiiiiGame
             app.SessionEnding += (s, e) => { closing = true; Shutdown(); };
             foreach (var t in new[] { SetGenTab, SetNetTab, SetLogTab }) t.Checked += (s, e) => SetPane();
             CheckBtn.Click += (s, e) => Check();
-            PingBtn.Click += (s, e) => PingAll(); F<Button>("QuickPing").Click += (s, e) => PingAll();
+            PingBtn.Click += (s, e) => RealDelayAll(); F<Button>("QuickPing").Click += (s, e) => RealDelayAll();
             ReloadBtn.Click += (s, e) => UpdateSubs(true, null);
             F<Button>("AllBtn").Click += (s, e) => Go(PageLines);
             F<Button>("SubsBtn").Click += (s, e) => { Go(PageSubs); prevLines = true; };
@@ -1070,6 +1071,7 @@ namespace NiiiiiiGame
                 var src = on && curTun ? await Task.Run(() => Phys()) : null; var memo = new System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<int>>();
                 await Task.WhenAll(Lines.ToList().Select(async line =>
                 {
+                    if (quiet && line.RealAt > DateTime.Now.AddMinutes(-10)) return;
                     if (!quiet || string.IsNullOrEmpty(line.Ping)) { line.Ping = "…"; line.PingBrush = Ui.Mut; }
                     int ms = await Task.Run(() => LinePing(line, src, memo));
                     line.Ping = ms < 0 ? "нет связи" : ms + " мс"; line.PingBrush = ms < 0 ? Ui.Bad : ms < 80 ? Ui.Good : ms < 200 ? Ui.Warn : Ui.Bad;
@@ -1103,7 +1105,90 @@ namespace NiiiiiiGame
             if (ip != null) lock (dnsCache) dnsCache[host] = ip;
             return ip;
         }
-        class Src { public IPAddress Ip; public int Index; }
+        class Src { public IPAddress Ip; public int Index; public string Name; }
+
+        // 13.12 (владелец выбрал из списка улучшений «Реальная задержка»): кнопка пинга меряет, за сколько через сервер
+        // открывается проверочная страница (gstatic generate_204), как «реальная задержка» в Happ и v2RayTun. На каждый сервер —
+        // временное ядро: конфиг как у подключения в режиме «Весь трафик», вход — только HTTP-прокси с паролем на 127.0.0.1;
+        // в режиме TUN исходящие привязаны к настоящему адаптеру. Свои процессы — по PID, основное ядро не трогаем
+        bool delaying;
+        async void RealDelayAll()
+        {
+            if (delaying || pinging) return; delaying = true;
+            try
+            {
+                var src = on && curTun ? await Task.Run(() => Phys()) : null;
+                var ls = Lines.ToList(); foreach (var l in ls) { l.Ping = "…"; l.PingBrush = Ui.Mut; }
+                var gate = new SemaphoreSlim(4); var o = MakeOpt();
+                await Task.WhenAll(ls.Select(async l =>
+                {
+                    await gate.WaitAsync();
+                    try
+                    {
+                        var sv = St.Srvs.FirstOrDefault(x => x.Key == l.Key);
+                        int ms = sv == null ? -1 : await Task.Run(() => RealDelay(sv, o, src));
+                        if (ms < 0) { int tcp = await Task.Run(() => LinePing(l, src, new System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<int>>())); l.Ping = tcp < 0 ? "нет связи" : "вход " + tcp + " мс"; l.PingBrush = Ui.Bad; }
+                        else { l.Ping = ms + " мс"; l.PingBrush = ms < 700 ? Ui.Good : ms < 1500 ? Ui.Warn : Ui.Bad; }
+                        l.RealAt = DateTime.Now;
+                    }
+                    finally { gate.Release(); }
+                }));
+                ShowLine(Selected());
+            }
+            finally { delaying = false; }
+        }
+        int RealDelay(Srv sv, Opt o0, Src src)
+        {
+            string tmp = null; Process px = null;
+            try
+            {
+                var o = Store.Clone(o0, "global"); o.Log = "none"; o.LogFile = ""; o.Lan = false; string geo;
+                var c = St.Build(sv, o, out geo);
+                int port; var l0 = new TcpListener(IPAddress.Loopback, 0); l0.Start(); port = ((IPEndPoint)l0.LocalEndpoint).Port; l0.Stop();
+                string user = Guid.NewGuid().ToString("N").Substring(0, 12), pass = Guid.NewGuid().ToString("N");
+                c["inbounds"] = new List<object> { new Dictionary<string, object> { { "tag", "rd-in" }, { "protocol", "http" }, { "listen", "127.0.0.1" }, { "port", port },
+                    { "settings", new Dictionary<string, object> { { "accounts", new List<object> { new Dictionary<string, object> { { "user", user }, { "pass", pass } } } } } } } };
+                c.Remove("api"); c.Remove("stats"); c.Remove("policy");
+                var rt = c.ContainsKey("routing") ? c["routing"] as Dictionary<string, object> : null;
+                if (rt != null && rt.ContainsKey("rules"))
+                    rt["rules"] = ((System.Collections.IEnumerable)rt["rules"]).Cast<object>().Where(r => { var d = r as Dictionary<string, object>; return d == null || !d.ContainsKey("inboundTag"); }).ToList();
+                if (src != null && src.Name != null)
+                    foreach (var ob in ((System.Collections.IEnumerable)c["outbounds"]).Cast<object>().OfType<Dictionary<string, object>>())
+                    {
+                        var pr = ob.ContainsKey("protocol") ? ob["protocol"] as string : "";
+                        if (pr == "blackhole" || pr == "dns") continue;
+                        var ss = ob.ContainsKey("streamSettings") ? ob["streamSettings"] as Dictionary<string, object> : null; if (ss == null) { ss = new Dictionary<string, object>(); ob["streamSettings"] = ss; }
+                        var so = ss.ContainsKey("sockopt") ? ss["sockopt"] as Dictionary<string, object> : null; if (so == null) { so = new Dictionary<string, object>(); ss["sockopt"] = so; }
+                        if (!so.ContainsKey("dialerProxy")) so["interface"] = src.Name;
+                    }
+                tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nc-rd-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".json");
+                System.IO.File.WriteAllText(tmp, Store.Json(c), new UTF8Encoding(false));
+                var psi = new ProcessStartInfo(P("xray.exe"), "run -config \"" + tmp + "\"") { WorkingDirectory = Dir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                psi.EnvironmentVariables["XRAY_LOCATION_ASSET"] = geo;
+                px = Process.Start(psi); px.OutputDataReceived += (s, e) => { }; px.ErrorDataReceived += (s, e) => { }; px.BeginOutputReadLine(); px.BeginErrorReadLine();
+                bool up = false; for (int i = 0; i < 30 && !px.HasExited; i++) { if (TcpPing(IPAddress.Loopback, port, null) >= 0) { up = true; break; } Thread.Sleep(150); }
+                if (!up) return -1;
+                int best = -1;
+                for (int i = 0; i < 2; i++)
+                {
+                    try
+                    {
+                        var q = (HttpWebRequest)WebRequest.Create("https://www.gstatic.com/generate_204");
+                        q.Proxy = new WebProxy("127.0.0.1", port) { Credentials = new NetworkCredential(user, pass) }; q.KeepAlive = false; q.Timeout = 6000; q.ReadWriteTimeout = 6000; q.AllowAutoRedirect = false;
+                        var sw = Stopwatch.StartNew();
+                        using (var r = (HttpWebResponse)q.GetResponse()) { if ((int)r.StatusCode == 204 || (int)r.StatusCode == 200) { int ms = (int)sw.ElapsedMilliseconds; if (best < 0 || ms < best) best = ms; } }
+                    }
+                    catch { }
+                }
+                return best;
+            }
+            catch { return -1; }
+            finally
+            {
+                try { if (px != null && !px.HasExited) { px.Kill(); px.WaitForExit(2000); } } catch { }
+                try { if (tmp != null) System.IO.File.Delete(tmp); } catch { }
+            }
+        }
         // настоящий адаптер: включён, есть шлюз IPv4, не наш TUN
         static Src Phys()
         {
@@ -1114,7 +1199,7 @@ namespace NiiiiiiGame
                 var p = ni.GetIPProperties();
                 if (!p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any))) continue;
                 var a = p.UnicastAddresses.FirstOrDefault(u => u.Address.AddressFamily == AddressFamily.InterNetwork);
-                if (a != null) { try { return new Src { Ip = a.Address, Index = p.GetIPv4Properties().Index }; } catch { } }
+                if (a != null) { try { return new Src { Ip = a.Address, Index = p.GetIPv4Properties().Index, Name = ni.Name }; } catch { } }
             }
             return null;
         }
@@ -2234,7 +2319,7 @@ namespace NiiiiiiGame
         {
             var m = new ContextMenu { PlacementTarget = from, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
             m.Items.Add(Item(Selected() == l ? (on ? "Подключено" : "Выбран") : "Выбрать", "\uE73E", () => { LinesList.SelectedItem = l; }));
-            m.Items.Add(Item("Проверить пинг", "\uE916", () => PingAll()));
+            m.Items.Add(Item("Проверить задержку", "\uE916", () => RealDelayAll()));
             if (l.SubId == Store.Manual)
                 m.Items.Add(Item("Удалить сервер", "\uE74D", () =>
                 {
@@ -2434,6 +2519,17 @@ namespace NiiiiiiGame
         async Task Shot()
         {
             string path = Args[Array.IndexOf(Args, look ? "--look" : "--shot") + 1]; int ti = Array.IndexOf(Args, "--tab"); int tab = ti >= 0 ? int.Parse(Args[ti + 1]) : 0;
+            if (Array.IndexOf(Args, "--delay") >= 0)      // 13.12: проверка реальной задержки на настоящих серверах — путь.txt: имя, мс, сколько шёл замер
+            {
+                var src = await Task.Run(() => Phys()); var o = MakeOpt(); var sb = new StringBuilder();
+                foreach (var l in Lines.ToList())
+                {
+                    var sv = St.Srvs.FirstOrDefault(x => x.Key == l.Key); var sw = Stopwatch.StartNew();
+                    int ms = sv == null ? -1 : await Task.Run(() => RealDelay(sv, o, src));
+                    sb.AppendLine(l.Full + "\t" + ms + "\t" + sw.ElapsedMilliseconds + "\t" + (src != null ? "через " + src.Name : "без привязки"));
+                }
+                System.IO.File.WriteAllText(path + ".txt", sb.ToString(), new UTF8Encoding(false));
+            }
             foreach (var l in Lines) { l.Ping = (40 + l.Port % 7 + Lines.IndexOf(l) * 9) + " мс"; l.PingBrush = Ui.Good; }
             ShowLine(Selected());
             if (tab == 7) { RtAppsTab.IsChecked = true; if (Array.IndexOf(Args, "--apps") >= 0) ShowApps(new[] { @"C:\Windows\System32\curl.exe", @"C:\Windows\notepad.exe", Exe }.Select((f, i) => new AppRule { Path = f, Name = AppName(f), Mode = new[] { "proxy", "direct", "block" }[i] }).ToList()); }

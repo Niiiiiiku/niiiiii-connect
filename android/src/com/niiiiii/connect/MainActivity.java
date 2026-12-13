@@ -107,6 +107,7 @@ public class MainActivity extends Activity {
             case "rmsrv": core.removeSrv(a.optString("key")); break;
             case "remove": core.remove(a.optString("id")); break;
             case "ping": core.pingAll(); break;
+            case "delay": core.delayAll(); break;          // 13.12: реальная задержка
             case "stats": {
                 CoreController cc = NcVpn.core; if (!NcVpn.on || cc == null) return "{}";
                 long up = 0, dn = 0; Set<String> sk = core.skip;
@@ -201,7 +202,7 @@ public class MainActivity extends Activity {
             JSONArray srv = new JSONArray();
             for (int i = 0; i < core.srvs.length(); i++) {
                 JSONObject s = core.srvs.getJSONObject(i); String k = Core.key(s); Integer pg = core.pings.get(k);
-                srv.put(new JSONObject().put("key", k).put("name", s.optString("name")).put("kind", s.optString("kind")).put("sub", s.optString("sub")).put("ping", pg == null ? JSONObject.NULL : pg));
+                srv.put(new JSONObject().put("key", k).put("name", s.optString("name")).put("kind", s.optString("kind")).put("sub", s.optString("sub")).put("ping", pg == null ? JSONObject.NULL : pg).put("real", core.realAt.containsKey(k)));
             }
             return o.put("subs", subs).put("srvs", srv).toString();
         } catch (Exception e) { return "{\"err\":\"" + e.getMessage() + "\"}"; }

@@ -83,14 +83,14 @@ pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consola
    <div id="stats" class="stats" hidden><div class="sp"><span><em>↓</em><b id="spd">—</b></span><span><em class="u">↑</em><b id="spu">—</b></span><span><span class="m">за сеанс</span><b id="spt">—</b></span></div>
     <svg class="chart" id="chart" preserveAspectRatio="none"></svg></div>
   </div>
-  <div class="sec"><span>Серверы</span><span><button class="ib" title="Добавить" onclick="openAdd()"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button class="ib" title="Проверить пинг" onclick="ping()"><svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M10 2.8h4M18.2 6.6l1.3-1.3"/></svg></button><button class="lk" onclick="go('pAll')">Все серверы ›</button></span></div>
+  <div class="sec"><span>Серверы</span><span><button class="ib" title="Добавить" onclick="openAdd()"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button class="ib" title="Проверить задержку: открыть страницу через каждый сервер" onclick="ping()"><svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M10 2.8h4M18.2 6.6l1.3-1.3"/></svg></button><button class="lk" onclick="go('pAll')">Все серверы ›</button></span></div>
   <div class="scroll" id="quick"></div>
   <div class="bottom"><button class="chip" id="cMode" onclick="modeMenu(this)"></button><div class="seg" id="segTun"><button data-v="0">Прокси</button><button data-v="1">TUN</button></div><button class="chip" id="cExit" onclick="check()"></button></div>
  </section>
  <!-- все серверы -->
  <section class="page" id="pAll">
   <div style="display:flex;gap:4px;align-items:center;margin-bottom:10px;flex-shrink:0"><input type="search" id="q" placeholder="Поиск по стране, городу или подписке" oninput="drawAll()">
-   <button class="ib" title="Проверить пинг" onclick="ping()"><svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M10 2.8h4M18.2 6.6l1.3-1.3"/></svg></button>
+   <button class="ib" title="Проверить задержку: открыть страницу через каждый сервер" onclick="ping()"><svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M10 2.8h4M18.2 6.6l1.3-1.3"/></svg></button>
    <button class="ib" title="Обновить подписки" onclick="upd()"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5"/></svg></button>
    <button class="ib" title="Добавить подписку или серверы" onclick="openAdd()"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button></div>
   <div class="scroll" id="all"></div>
@@ -187,7 +187,7 @@ function flag(code){let b="";switch(code){
  return '<span class="flag"><svg viewBox="0 0 30 20">'+b+"</svg></span>"}
 function logo(){let g="";const h=[22,30,36,36,30,22];for(let i=0;i<6;i++){const x=21.75+i*14.8;g+='<circle cx="'+(x+5.25)+'" cy="44.91" r="6.51"/><rect x="'+x+'" y="56.42" width="10.5" height="'+(h[i]*1.35)+'" rx="5.25"/>'}
  return '<svg class="logo" viewBox="0 0 128 128"><rect width="128" height="128" rx="28.8" fill="url(#logoG)"/><g fill="#fff">'+g+"</g></svg>"}
-function pingCls(v){return v==null?(pinging?"n":"b"):v<80?"g":v<200?"w":"b"}
+function pingCls(v,x){return v==null?(pinging?"n":"b"):x&&x.real?(v<700?"g":v<1500?"w":"b"):v<80?"g":v<200?"w":"b"}
 function pingTxt(x){return pinging&&x.ping==null?"…":x.ping==null?"нет связи":x.ping+" мс"}
 // ---------- шапка и страницы ----------
 const TITLES={pAll:"Все серверы",pRoutes:"Маршруты",pSet:"Настройки"};
@@ -222,7 +222,7 @@ function lines(){return S.srvs.filter(x=>!twin(x)).map(line)}
 let migrating=false;
 async function migrate(){const x=S.srvs.find(y=>y.key==S.line),t=x&&twin(x);if(!t||migrating)return;migrating=true;
  const on=S.on;busy=on;await api("select",{key:t.key});if(S.set.mode!="global")await api("set",{mode:"global"});busy=false;migrating=false;draw();toast("Строгие копии убраны из списка: выбран «"+split(t.name).name+"» и режим «Весь трафик»")}
-function srvHtml(x,sel){return '<div class="srv'+(sel&&x.key==sel.key?" sel":"")+'" data-k="'+esc(x.key)+'">'+flag(x.code)+"<div><b>"+esc(x.name)+"</b><small>"+esc(x.hint)+'</small></div><span class="ms '+pingCls(x.ping)+'">'+pingTxt(x)+"</span></div>"}
+function srvHtml(x,sel){return '<div class="srv'+(sel&&x.key==sel.key?" sel":"")+'" data-k="'+esc(x.key)+'">'+flag(x.code)+"<div><b>"+esc(x.name)+"</b><small>"+esc(x.hint)+'</small></div><span class="ms '+pingCls(x.ping,x)+'">'+pingTxt(x)+"</span></div>"}
 function selFirst(ls,sel){if(!sel)return ls;const g=ls.filter(x=>x.group==sel.group);return g.filter(x=>x.key==sel.key).concat(g.filter(x=>x.key!=sel.key),ls.filter(x=>x.group!=sel.group))}
 function listHtml(ls,sel,mg){ls=selFirst(ls,sel);let h="",g=null;for(const x of ls){if(x.group!==g){g=x.group;h+=mg?grpHtml(x):'<div class="grp">'+esc(g)+"</div>"}h+=srvHtml(x,sel)}return h}
 // 12.12 (владелец: «добавить управление подписками и серверами в все серверы»): у подписки в списке — «⋯» (обновить, кабинет, удалить),
@@ -239,7 +239,7 @@ function subMenu(b,id){const sb=S.subs.find(s=>s.id==id)||{},it=[];
   if(/^https:\/\//.test(sb.web||""))it.push(["Кабинет",()=>window.open(sb.web,"_blank","noopener")]);if(/^https:\/\//.test(sb.support||""))it.push(["Поддержка",()=>window.open(sb.support,"_blank","noopener")]);
   it.push(["Удалить подписку",()=>rm(id),1,"вместе с её серверами"])}
  popMenu(b,it)}
-function srvMenu(pt,k){const x=lines().find(y=>y.key==k);if(!x)return;const it=[[S.line==k?(S.on?"Подключено":"Выбран"):"Выбрать",()=>pick(k)],["Проверить пинг",()=>ping()]];
+function srvMenu(pt,k){const x=lines().find(y=>y.key==k);if(!x)return;const it=[[S.line==k?(S.on?"Подключено":"Выбран"):"Выбрать",()=>pick(k)],["Проверить задержку",()=>ping()]];
  if(x.sub=="manual")it.push(["Удалить сервер",async()=>{if(confirm("Удалить сервер «"+x.name+"»?")){await api("rmsrv",{key:k});draw()}},1]);else it.push(["Управление подпиской…",()=>subMenu(pt,x.sub),0,"сервер приходит из подписки «"+x.group+"»"]);
  popMenu(pt,it)}
 function bind(el){el.querySelectorAll(".srv").forEach(e=>e.onclick=()=>{if(e._lp){e._lp=0;return}pick(e.dataset.k)})}
@@ -283,7 +283,7 @@ function dur(){const s=Math.max(0,Math.floor(Date.now()/1000-S.since));return [s
 async function toggle(){if(busy)return;busy=true;draw();const was=S.on;const j=await api(was?"disconnect":"connect");busy=false;
  if(!was&&!j.err){HD=[];HU=[];total=0;$("spd").textContent=$("spu").textContent=$("spt").textContent="—";$("chart").innerHTML=""}lastOn=S.on;draw();check()}
 async function pick(k){if(busy)return;const on=S.on;busy=on;S.line=k;draw();const j=await api("select",{key:k});busy=false;lastOn=S.on;draw();if(on&&!j.err)check()}
-async function ping(){if(pinging)return;pinging=true;S.srvs.forEach(x=>x.ping=null);draw();await api("ping");pinging=false;draw()}
+async function ping(){if(pinging)return;pinging=true;S.srvs.forEach(x=>x.ping=null);draw();await api("delay");pinging=false;draw()}     // 13.12: кнопка — реальная задержка через сервер
 // заблокированное идёт через выход, остальное на входе может уйти напрямую: если страны разные, показываем обе
 async function check(){if(checking)return;checking=true;draw();const j=await call("check");checking=false;exitSub="";
  if(j.check){const c=j.check;exitCode=c.loc&&c.loc!="?"?c.loc:"";exitTxt=(exitCode?country(exitCode):"?")+" · "+c.ms+" мс";

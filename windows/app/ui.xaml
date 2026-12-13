@@ -539,7 +539,7 @@
             <TextBlock Text="Серверы" Style="{StaticResource Head}" VerticalAlignment="Center"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
               <Button x:Name="AddMenuBtn" Style="{StaticResource Ico}" Content="&#xE710;" ToolTip="Добавить подписку или сервер"/>
-              <Button x:Name="QuickPing" Style="{StaticResource Ico}" Content="&#xE916;" ToolTip="Проверить пинг"/>
+              <Button x:Name="QuickPing" Style="{StaticResource Ico}" Content="&#xE916;" ToolTip="Проверить задержку: открыть страницу через каждый сервер"/>
               <Button x:Name="AllBtn" Style="{StaticResource Link}" Content="Все серверы ›" Margin="2,0,0,0"/>
             </StackPanel>
           </Grid>
@@ -605,7 +605,7 @@
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBox x:Name="SearchBox" Style="{StaticResource Field}" Tag="Поиск по стране, городу или подписке"/>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,-4,0">
-              <Button x:Name="PingBtn" Style="{StaticResource Ico}" Content="&#xE916;" ToolTip="Проверить пинг"/>
+              <Button x:Name="PingBtn" Style="{StaticResource Ico}" Content="&#xE916;" ToolTip="Проверить задержку: открыть страницу через каждый сервер"/>
               <Button x:Name="ReloadBtn" Style="{StaticResource Ico}" Content="&#xE72C;" ToolTip="Обновить подписки"/>
               <Button x:Name="SubsBtn" Style="{StaticResource Ico}" Content="&#xE71B;" ToolTip="Подписки"/>
             </StackPanel>
