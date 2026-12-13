@@ -223,7 +223,8 @@ namespace NiiiiiiGame
         // адрес входа для пинга: первый исходящий с адресом
         // 13.12 (владелец: «должен брать пинг текущего сервера»): все входы сервера из JSON (у подписки Niiiiii VPS — МСК и НСК),
         // пинг сервера — лучший из них: через него подключение и пойдёт. Раньше мерили только первый — при упавшем МСК везде «нет связи»
-        public static List<string> Ends(Srv sv)
+        // 13.12: пинг (tcp) — без входов Hysteria/WireGuard/TUIC и kcp/quic: они на UDP, а TCP-стук на их порт (8443) защита входа (vpn_guard «many ports») считает сканированием и банит адрес на час
+        public static List<string> Ends(Srv sv, bool tcp = false)
         {
             var r = new List<string>();
             if (!string.IsNullOrEmpty(sv.Json))
@@ -234,6 +235,8 @@ namespace NiiiiiiGame
                     {
                         var o = x as D; if (o == null) continue; var pr = Str(o, "protocol");
                         if (pr == "freedom" || pr == "blackhole" || pr == "dns" || pr == "loopback") continue;
+                        var ss = o.Get("streamSettings") as D; var nw = ss != null ? Str(ss, "network") : "";
+                        if (tcp && (pr == "hysteria" || pr == "hysteria2" || pr == "wireguard" || pr == "tuic" || nw == "kcp" || nw == "quic" || nw == "hysteria")) continue;
                         var s = o.Get("settings") as D; if (s == null) continue;
                         var vs = Arr(s.Get("vnext")).Concat(Arr(s.Get("servers"))).OfType<D>().ToList(); if (vs.Count == 0) vs.Add(s);
                         foreach (var v in vs) { var a = Str(v, "address"); int p; if (a == "") continue; var e = a + ":" + (int.TryParse(Str(v, "port"), out p) ? p : 443); if (!r.Contains(e)) r.Add(e); }
@@ -472,7 +475,7 @@ namespace NiiiiiiGame
             // свои списки — выше всего
             var top = new List<D> { new D { { "type", "field" }, { "inboundTag", new List<object> { "api-in" } }, { "outboundTag", "api" } } };
             // 13.12 (сессия тарифов: в TUN SSH с ПК на входы зависал — адрес входа уходил в туннель): адреса входов всех серверов — напрямую
-            var eh = Srvs.SelectMany(Ends).Select(e => { int k = e.LastIndexOf(':'); return (k > 0 ? e.Substring(0, k) : e).Trim('[', ']'); }).Where(h => h != "").Distinct().ToList();
+            var eh = Srvs.SelectMany(x => Ends(x)).Select(e => { int k = e.LastIndexOf(':'); return (k > 0 ? e.Substring(0, k) : e).Trim('[', ']'); }).Where(h => h != "").Distinct().ToList();
             IPAddress eipx; var eip = eh.Where(h => IPAddress.TryParse(h, out eipx)).ToList(); var edom = eh.Where(h => !IPAddress.TryParse(h, out eipx)).Select(h => "full:" + h).ToList();
             if (edom.Count > 0) top.Add(Rule("o:" + direct, edom, null)); if (eip.Count > 0) top.Add(Rule("o:" + direct, null, eip));
             // свои программы — выше списков сайтов (Xray узнаёт процесс по порту подключения к прокси)

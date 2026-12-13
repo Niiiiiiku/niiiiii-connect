@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.18"
+VER = "1.1.19"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -149,14 +149,17 @@ def entry(c):
     return "", 0
 
 
-def ends(x):
+def ends(x, tcp=False):
+    # 13.12: пинг (tcp) — без входов Hysteria/WireGuard/TUIC и kcp/quic: они на UDP, а TCP-стук на их порт (8443) защита входа (vpn_guard «many ports») считает сканированием и банит адрес на час
     """13.12 (владелец: «должен брать пинг текущего сервера»): все входы сервера из JSON (у Niiiiii VPS — МСК и НСК); пинг — лучший"""
     r = []
     for o in ((x.get("json") or {}).get("outbounds") or []):
         if not isinstance(o, dict) or o.get("protocol") in ("freedom", "blackhole", "dns", "loopback"): continue
+        if tcp and (o.get("protocol") in ("hysteria", "hysteria2", "wireguard", "tuic") or (o.get("streamSettings") or {}).get("network") in ("kcp", "quic", "hysteria")): continue
         s = o.get("settings") or {}
         for v in (s.get("vnext") or []) + (s.get("servers") or []) or [s]:
             if isinstance(v, dict) and v.get("address") and (str(v["address"]), port(v.get("port"))) not in r: r.append((str(v["address"]), port(v.get("port"))))
+    if not r and x.get("host") and tcp and re.search("hysteria|tuic|wireguard", str(x.get("kind", "")), re.I): return [(x.get("host"), 443)]     # UDP-сервер: стук на 443, не на его порт
     return r or ([(x.get("host"), x.get("port"))] if x.get("host") else [])
 
 
@@ -770,7 +773,7 @@ def state():
 
 
 def ping_all():
-    by = {srvkey(x): ends(x) for x in ST.srvs}; res = {}
+    by = {srvkey(x): ends(x, True) for x in ST.srvs}; res = {}
     def one(hp):
         res[hp] = min([v for v in (tcp_ms(hp[0], hp[1], 2.5) for _ in range(2)) if v is not None], default=None) if hp[0] else None
     th = [threading.Thread(target=one, args=(hp,), daemon=True) for hp in {e for v in by.values() for e in v}]

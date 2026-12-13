@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.18.0")]
+[assembly: AssemblyVersion("1.1.19.0")]
 
 namespace NiiiiiiGame
 {
@@ -653,7 +653,7 @@ namespace NiiiiiiGame
                     var sub = St.Get(sv.Sub); bool ours = sub != null && OurSub(sub.Url);
                     string code; bool lk; var name = SplitName(sv.Name, out code, out lk);
                     name = Regex.Replace(name, "^Строго:\\s*", "");
-                    var l = new Line { Name = name, Code = code, Key = sv.Key, Full = sv.Name, Host = sv.Host, Port = sv.Port, Lock = lk, Kind = sv.Kind ?? "", SubId = sv.Sub, GroupInfo = SubShort(sub), Ends = Store.Ends(sv) };
+                    var l = new Line { Name = name, Code = code, Key = sv.Key, Full = sv.Name, Host = sv.Host, Port = sv.Port, Lock = lk, Kind = sv.Kind ?? "", SubId = sv.Sub, GroupInfo = SubShort(sub), Ends = Store.Ends(sv, true) };
                     l.Udp = l.Kind.StartsWith("Hysteria");
                     l.FlagImage = Ui.Flag(code);
                     if (ours)

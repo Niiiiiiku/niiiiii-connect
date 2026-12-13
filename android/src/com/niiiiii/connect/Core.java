@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.1.18";
+    public static final String VER = "1.1.19";
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
     // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
@@ -522,22 +522,26 @@ public final class Core {
 
     // ---------- пинг и проверка ----------
     /** 13.12 (владелец: «должен брать пинг текущего сервера»): все входы сервера из JSON (у Niiiiii VPS — МСК и НСК); пинг сервера — лучший из них */
-    static List<String> ends(JSONObject s) {
+    static List<String> ends(JSONObject s) { return ends(s, false); }
+    // 13.12: пинг (tcp) — без входов Hysteria/WireGuard/TUIC и kcp/quic: они на UDP, а TCP-стук на их порт (8443) защита входа (vpn_guard «many ports») считает сканированием и банит адрес на час
+    static List<String> ends(JSONObject s, boolean tcp) {
         List<String> r = new ArrayList<>(); JSONObject j = s.optJSONObject("json"); JSONArray ob = j == null ? null : j.optJSONArray("outbounds");
         for (int i = 0; ob != null && i < ob.length(); i++) {
             JSONObject o = ob.optJSONObject(i); if (o == null) continue; String pr = o.optString("protocol");
             if (pr.equals("freedom") || pr.equals("blackhole") || pr.equals("dns") || pr.equals("loopback")) continue;
+            JSONObject ss0 = o.optJSONObject("streamSettings"); String nw = ss0 == null ? "" : ss0.optString("network");
+            if (tcp && (pr.equals("hysteria") || pr.equals("hysteria2") || pr.equals("wireguard") || pr.equals("tuic") || nw.equals("kcp") || nw.equals("quic") || nw.equals("hysteria"))) continue;
             JSONObject st = o.optJSONObject("settings"); if (st == null) continue; List<JSONObject> vs = new ArrayList<>();
             for (String k : new String[]{"vnext", "servers"}) { JSONArray a = st.optJSONArray(k); for (int q = 0; a != null && q < a.length(); q++) if (a.optJSONObject(q) != null) vs.add(a.optJSONObject(q)); }
             if (vs.isEmpty()) vs.add(st);
             for (JSONObject v : vs) { String ad = v.optString("address"); if (ad.isEmpty()) continue; String e = ad + ":" + v.optInt("port", 443); if (!r.contains(e)) r.add(e); }
         }
-        if (r.isEmpty() && !s.optString("host").isEmpty()) r.add(s.optString("host") + ":" + s.optInt("port"));
+        if (r.isEmpty() && !s.optString("host").isEmpty()) r.add(s.optString("host") + ":" + (tcp && s.optString("kind").toLowerCase().matches(".*(hysteria|tuic|wireguard).*") ? 443 : s.optInt("port")));     // UDP-сервер: стук на 443
         return r;
     }
     public void pingAll() {
         Map<String, List<String>> by = new HashMap<>(); final Map<String, Integer> res = new java.util.concurrent.ConcurrentHashMap<>(); Map<String, List<String>> hosts = new HashMap<>();
-        for (int i = 0; i < srvs.length(); i++) { JSONObject s = srvs.optJSONObject(i); List<String> e = ends(s); by.put(key(s), e); for (String hp : e) if (!hosts.containsKey(hp)) hosts.put(hp, new ArrayList<String>()); }
+        for (int i = 0; i < srvs.length(); i++) { JSONObject s = srvs.optJSONObject(i); List<String> e = ends(s, true); by.put(key(s), e); for (String hp : e) if (!hosts.containsKey(hp)) hosts.put(hp, new ArrayList<String>()); }
         List<Thread> th = new ArrayList<>();
         for (final Map.Entry<String, List<String>> e : hosts.entrySet()) {
             Thread t = new Thread(() -> {
