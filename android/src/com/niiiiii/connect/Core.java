@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.1.19";
+    public static final String VER = "1.1.20";
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
     // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
@@ -539,6 +539,7 @@ public final class Core {
         if (r.isEmpty() && !s.optString("host").isEmpty()) r.add(s.optString("host") + ":" + (tcp && s.optString("kind").toLowerCase().matches(".*(hysteria|tuic|wireguard).*") ? 443 : s.optInt("port")));     // UDP-сервер: стук на 443
         return r;
     }
+    volatile boolean pinged;       // первый замер закончен; до него в окне «…», а не «нет связи» (21.12)
     public void pingAll() {
         Map<String, List<String>> by = new HashMap<>(); final Map<String, Integer> res = new java.util.concurrent.ConcurrentHashMap<>(); Map<String, List<String>> hosts = new HashMap<>();
         for (int i = 0; i < srvs.length(); i++) { JSONObject s = srvs.optJSONObject(i); List<String> e = ends(s, true); by.put(key(s), e); for (String hp : e) if (!hosts.containsKey(hp)) hosts.put(hp, new ArrayList<String>()); }
@@ -553,6 +554,7 @@ public final class Core {
         }
         for (Thread t : th) try { t.join(8000); } catch (InterruptedException ignored) { }
         for (Map.Entry<String, List<String>> b : by.entrySet()) { Long ra = realAt.get(b.getKey()); if (ra != null && System.currentTimeMillis() - ra < 600000) continue; Integer m = null; for (String hp : b.getValue()) { Integer v = res.get(hp); if (v != null && (m == null || v < m)) m = v; } if (m == null) pings.remove(b.getKey()); else pings.put(b.getKey(), m); }
+        pinged = true;
     }
     /** 13.12 (владелец выбрал «Реальная задержка»): за сколько мс через сервер открывается gstatic generate_204 — libv2ray
      *  поднимает временное ядро без входов (конфиг «Весь трафик»); приложение само идёт мимо VPN, так что меряется настоящая сеть */
@@ -571,7 +573,11 @@ public final class Core {
                     for (int j = 0; rr != null && j < rr.length(); j++) if (!rr.getJSONObject(j).has("inboundTag")) keep.put(rr.getJSONObject(j));
                     if (rt != null) rt.put("rules", keep);
                     Integer best = null;
-                    for (int j = 0; j < 2; j++) try { long v = libv2ray.Libv2ray.measureOutboundDelay(c.toString(), "https://www.gstatic.com/generate_204"); if (v > 0 && (best == null || v < best)) best = (int) v; } catch (Throwable ignored) { }
+                    for (JSONObject one : firsts(c)) for (int j = 0; j < 2; j++) {
+                        long v = -1; try { v = libv2ray.Libv2ray.measureOutboundDelay(one.toString(), "https://www.gstatic.com/generate_204"); } catch (Throwable ignored) { }
+                        if (v <= 0) break;                               // не ответил — второй раз 12 с не ждать
+                        if (best == null || v < best) best = (int) v;
+                    }
                     if (best == null) pings.remove(k); else pings.put(k, best);
                 } catch (Throwable e) { pings.remove(k); }
                 finally { realAt.put(k, System.currentTimeMillis()); gate.release(); }
@@ -579,6 +585,18 @@ public final class Core {
             t.start(); th.add(t);
         }
         for (Thread t : th) try { t.join(40000); } catch (InterruptedException ignored) { }
+    }
+    /** 21.12: libv2ray меряет только первый исходящий и не знает балансировщика. У серверов с авто-выбором входа
+     *  пробуем каждый вход первым (не больше шести) и берём лучший — как сделает само подключение */
+    static List<JSONObject> firsts(JSONObject c) throws Exception {
+        List<JSONObject> r = new ArrayList<>(); JSONArray ob = c.optJSONArray("outbounds"); JSONObject rt = c.optJSONObject("routing");
+        if (ob == null || rt == null || rt.optJSONArray("balancers") == null || rt.optJSONArray("balancers").length() == 0) { r.add(c); return r; }
+        for (int i = 0; i < ob.length() && r.size() < 6; i++) {
+            if (ob.getJSONObject(i).optString("protocol").matches("freedom|blackhole|dns|loopback")) continue;
+            JSONArray n = new JSONArray().put(ob.get(i)); for (int j = 0; j < ob.length(); j++) if (j != i) n.put(ob.get(j));
+            r.add(new JSONObject(c.toString()).put("outbounds", n));
+        }
+        if (r.isEmpty()) r.add(c); return r;
     }
     static Integer tcp(String host, int port) {
         if (host.isEmpty()) return null;
@@ -590,12 +608,12 @@ public final class Core {
     static final String[] BLOCKED_HOSTS = {"chatgpt.com", "x.com"};
     static final String TRACE_HOST = "www.cloudflare.com";
     public JSONObject check(boolean on) throws Exception {
-        if (!on) {
+        if (!on) {                                           // без сервера: только страна. 21.12: «Россия · 20000 мс» было временем ожидания сети, а не задержкой
             long a = System.nanoTime();
             HttpURLConnection q = (HttpURLConnection) new URL("https://" + TRACE_HOST + "/cdn-cgi/trace").openConnection(Proxy.NO_PROXY);
-            q.setConnectTimeout(10000); q.setReadTimeout(10000); String t;
+            q.setConnectTimeout(3000); q.setReadTimeout(3000); String t;
             try (InputStream in = q.getInputStream()) { t = new String(readAll(in), StandardCharsets.UTF_8); }
-            return new JSONObject().put("loc", loc(t)).put("ms", (System.nanoTime() - a) / 1000000);
+            return new JSONObject().put("loc", loc(t)).put("ms", (System.nanoTime() - a) / 1000000).put("off", true);
         }
         String bl = null; long ms = -1;
         for (String h : BLOCKED_HOSTS) {

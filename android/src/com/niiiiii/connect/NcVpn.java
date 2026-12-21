@@ -24,15 +24,18 @@ import libv2ray.Libv2ray;
 /** VPN Android: интерфейс и маршруты, дескриптор отдаётся ядру Xray (вход tun); само приложение идёт мимо VPN */
 public class NcVpn extends VpnService {
     public static final String START = "start", STOP = "stop";
-    public static volatile boolean on; public static volatile long since; public static volatile String err = "";
+    public static volatile boolean on; public static volatile long since; public static volatile String err = ""; public static volatile boolean busy;      // busy — запуск ещё идёт
+    /** включение и выключение — строго по очереди, одно за другим (21.12: «Отключить» во время запуска оставляло ядро без туннеля) */
+    static final java.util.concurrent.ExecutorService WORK = java.util.concurrent.Executors.newSingleThreadExecutor();
     static CoreController core; static ParcelFileDescriptor tun;
     /** список «Программы напрямую» поменялся: подключение Android надо создать заново (список задаётся при создании) */
     public static volatile boolean rebuild;
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
-        if (i != null && STOP.equals(i.getAction())) { stop(); stopSelf(); return START_NOT_STICKY; }
-        foreground();
-        new Thread(this::start).start();
+        if (i != null && STOP.equals(i.getAction())) { WORK.execute(() -> { stop(); stopSelf(id); }); return START_NOT_STICKY; }
+        try { foreground(); } catch (Exception e) {      // Android 12+ не даёт поднять службу из фона
+            err = "Android не дал запустить подключение из фона"; busy = false; Core.note(err + ": " + e); stopSelf(id); return START_NOT_STICKY; }
+        busy = true; WORK.execute(() -> start(id));
         return START_STICKY;
     }
 
@@ -46,7 +49,7 @@ public class NcVpn extends VpnService {
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); else startForeground(1, n);
     }
 
-    synchronized void start() {
+    void start(int id) {
         Core c = Core.get(this);
         try {
             stopCore();
@@ -77,8 +80,8 @@ public class NcVpn extends VpnService {
             if (!on) since = System.currentTimeMillis();
             on = true; err = ""; Core.note("подключено: " + sv.optString("name"));
         } catch (Exception e) {
-            err = String.valueOf(e.getMessage()); Core.note("не подключилось: " + err); on = false; stop(); stopSelf();
-        }
+            err = String.valueOf(e.getMessage()); Core.note("не подключилось: " + err); on = false; stop(); stopSelf(id);
+        } finally { busy = false; }
     }
 
     /** базы geoip/geosite — из пакета в папку приложения (ядро ищет их там) */
@@ -100,6 +103,6 @@ public class NcVpn extends VpnService {
         on = false; stopForeground(STOP_FOREGROUND_REMOVE);
     }
 
-    @Override public void onRevoke() { stop(); stopSelf(); }
-    @Override public void onDestroy() { stop(); super.onDestroy(); }
+    @Override public void onRevoke() { WORK.execute(() -> { stop(); stopSelf(); }); }
+    @Override public void onDestroy() { WORK.execute(this::stop); super.onDestroy(); }
 }

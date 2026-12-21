@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.19.0")]
+[assembly: AssemblyVersion("1.1.20.0")]
 
 namespace NiiiiiiGame
 {
@@ -1443,6 +1443,7 @@ namespace NiiiiiiGame
                 throw new CfgError(last.Length > 240 ? last.Substring(last.Length - 240) : last);
             }
             KillXray(); System.IO.File.Copy(tmp, P("run.json"), true); System.IO.File.Delete(tmp);
+            Rotate("xray.log");
             var psi = new ProcessStartInfo(P("xray.exe"), "run -config \"" + P("run.json") + "\"") { WorkingDirectory = Dir, UseShellExecute = false, CreateNoWindow = true };
             psi.EnvironmentVariables["XRAY_LOCATION_ASSET"] = geo;
             xr = Process.Start(psi); Boost(xr, ProcessPriorityClass.High);
@@ -1538,7 +1539,7 @@ namespace NiiiiiiGame
                 for (int i = 0; i < tries; i++)
                 {
                     var q = (HttpWebRequest)WebRequest.Create("https://" + host + "/cdn-cgi/trace");
-                    q.Proxy = via ? new WebProxy("127.0.0.1", hp) : null; q.Timeout = 12000; q.UserAgent = "curl/8"; q.KeepAlive = true;
+                    q.Proxy = via ? new WebProxy("127.0.0.1", hp) : null; q.Timeout = via ? 12000 : 4000; q.UserAgent = "curl/8"; q.KeepAlive = true;
                     var sw = Stopwatch.StartNew();
                     using (var resp = q.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) body = rd.ReadToEnd();
                     if (best < 0 || sw.ElapsedMilliseconds < best) best = sw.ElapsedMilliseconds;
@@ -1562,11 +1563,11 @@ namespace NiiiiiiGame
             string[] b = res[0], r = res[1], main = b ?? r; string sub = null, subLoc = null;
             if (b != null && r != null && r[0] != b[0]) { sub = "Остальное:"; subLoc = r[0]; }
             else if (b == null && r != null && via) sub = "Заблокированное: нет ответа";
-            if (main == null) { ExitFlag.Visibility = Visibility.Collapsed; exitInfo = "Нет ответа"; }
+            if (main == null) { ExitFlag.Visibility = Visibility.Collapsed; exitInfo = via ? "Нет ответа" : "Нет интернета"; }
             else
             {
                 if (main[0] != "?") { ExitFlag.Source = Ui.Flag(main[0]); ExitFlag.Visibility = Visibility.Visible; } else ExitFlag.Visibility = Visibility.Collapsed;
-                exitInfo = Country(main[0]) + " · " + main[1] + " мс";
+                exitInfo = via ? Country(main[0]) + " · " + main[1] + " мс" : "Без сервера · " + Country(main[0]);      // 21.12: без сервера это не задержка
             }
             SetExit(exitInfo);
             if (sub != null)
@@ -2444,10 +2445,16 @@ namespace NiiiiiiGame
             Note(r ?? (v ? "Discord: через сервер" : "Discord: напрямую")); busy = false; ShowApps(null);
             Toast2(r ?? (discordOn ? "Discord идёт через сервер" : "Discord работает напрямую"), r != null);
         }
+        /// <summary>21.12: журналы росли без предела; больше 512 КБ — прошлая часть остаётся в name.1</summary>
+        void Rotate(string name)
+        {
+            try { var f = new FileInfo(P(name)); if (!f.Exists || f.Length < 512 * 1024) return; System.IO.File.Delete(P(name + ".1")); f.MoveTo(P(name + ".1")); } catch { }
+        }
         void Note(string s)
         {
             var line = DateTime.Now.ToString("HH:mm:ss") + "  " + s;
             lock (Events) { Events.Add(line); if (Events.Count > 200) Events.RemoveAt(0); }
+            if (!shot) Rotate("app.log");
             if (!shot) try { System.IO.File.AppendAllText(P("app.log"), DateTime.Now.ToString("dd.MM ") + line + Environment.NewLine, Encoding.UTF8); } catch { }
         }
         void ShowLog()

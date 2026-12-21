@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.19"
+VER = "1.1.20"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -39,7 +39,26 @@ def b64(s):
 def now(): return int(time.time() * 1000)
 
 
+LOG_MAX = 512 * 1024
+
+
+def rotate(name):
+    """21.12: журналы росли без предела; больше 512 КБ — прошлая часть остаётся в name.1"""
+    try:
+        if os.path.getsize(P(name)) > LOG_MAX: os.replace(P(name), P(name + ".1"))
+    except OSError: pass
+
+
+def tail(name, size=64 * 1024):
+    """конец файла без чтения его целиком"""
+    try:
+        with open(P(name), "rb") as f:
+            f.seek(0, 2); f.seek(max(0, f.tell() - size)); return f.read().decode("utf-8", "replace")
+    except OSError: return ""
+
+
 def log(*a):
+    rotate("app.log")
     try:
         with open(P("app.log"), "a", encoding="utf-8") as f: f.write(time.strftime("%d.%m %H:%M:%S ") + " ".join(map(str, a)) + "\n")
     except OSError: pass
@@ -352,7 +371,7 @@ def build(st, sv):
     c["policy"] = {"system": {"statsOutboundUplink": True, "statsOutboundDownlink": True}}
     rt.setdefault("domainStrategy", (prof or {}).get("DomainStrategy") or "IPIfNonMatch")
     sn = {"enabled": True, "destOverride": ["http", "tls", "quic"], "routeOnly": True}
-    c["inbounds"] = [{"tag": "api-in", "protocol": "dokodemo-door", "listen": "127.0.0.1", "port": st.set["api"], "settings": {"address": "127.0.0.1"}},
+    c["inbounds"] = [{"tag": "api-in", "protocol": "dokodemo-door", "listen": "127.0.0.1", "port": st.set.get("api") or 10085, "settings": {"address": "127.0.0.1"}},
                      {"tag": "socks-in", "protocol": "socks", "listen": "127.0.0.1", "port": st.set["socks"], "settings": {"udp": True, "auth": "noauth"}, "sniffing": sn},
                      {"tag": "http-in", "protocol": "http", "listen": "127.0.0.1", "port": st.set["http"], "settings": {}, "sniffing": sn}]
     if st.set.get("tun"):
@@ -446,7 +465,9 @@ def xray_path():
 
 
 class Core:
-    def __init__(s, st): s.st, s.proc, s.on, s.since, s.err, s.lock = st, None, False, 0, "", threading.Lock()
+    def __init__(s, st):
+        s.st, s.proc, s.on, s.since, s.err, s.lock = st, None, False, 0, "", threading.RLock()
+        s.root = False                    # ядро запущено через pkexec: останавливать так же, даже если TUN уже выключили в настройках
 
     def connect(s, key=None):
         with s.lock:
@@ -460,20 +481,21 @@ class Core:
             env = dict(os.environ, XRAY_LOCATION_ASSET=os.path.dirname(xr) if os.path.exists(os.path.join(os.path.dirname(xr), "geoip.dat")) else P("bin"))
             t = run(xr, "run", "-test", "-config", f, t=20)
             if not t or t.returncode != 0: return "конфиг не принят: " + ((t.stdout + t.stderr)[-300:] if t else "ядро не запустилось")
-            s._stop()
+            s._stop(); rotate("xray.log"); s.root = False
             if st.set.get("tun"):
                 cmd = [xr, "run", "-config", f]
                 if os.geteuid() != 0:
-                    if MAC: return s._mac_tun(xr, f, env)
-                    if not shutil.which("pkexec"): return "для TUN нужен pkexec (polkit) или запуск от root"
-                    cmd = ["pkexec", "env", "XRAY_LOCATION_ASSET=" + env["XRAY_LOCATION_ASSET"]] + cmd
+                    if MAC: return s._mac_tun(xr, f, env) and s._off("без прав администратора TUN не включить")
+                    if not shutil.which("pkexec"): return s._off("для TUN нужен pkexec (polkit) или запуск от root")
+                    cmd = ["pkexec", "env", "XRAY_LOCATION_ASSET=" + env["XRAY_LOCATION_ASSET"]] + cmd; s.root = True
                 s.proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             else:
                 s.proc = subprocess.Popen([xr, "run", "-config", f], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            for _ in range(60):
-                if s.proc.poll() is not None: return "ядро остановилось, см. " + P("xray.log")
+            for _ in range(480 if s.root else 60):              # pkexec ждёт пароль человека
+                if s.proc.poll() is not None: return s._off("ядро остановилось, см. " + P("xray.log"))
                 if tcp_ms("127.0.0.1", st.set["http"], 0.3) is not None: break
                 time.sleep(0.25)
+            else: return s._off("ядро не ответило за 15 секунд, см. " + P("xray.log"))      # 21.12: раньше считалось подключённым
             if not st.set.get("tun"):
                 state = jload("state.json", {})
                 if "proxy" not in state: state["proxy"] = SysProxy.read()
@@ -492,7 +514,7 @@ class Core:
     def _stop(s):
         if s.proc and s.proc.poll() is None:
             try:
-                if s.st.set.get("tun") and os.geteuid() != 0 and not MAC: run("pkexec", "kill", str(s.proc.pid))
+                if s.root: run("pkexec", "kill", str(s.proc.pid))
                 else: s.proc.terminate()
                 s.proc.wait(5)
             except Exception:
@@ -522,12 +544,20 @@ class Core:
         return {"down": dn / dt, "up": up / dt, "total": s.total}
 
     def disconnect(s):
-        with s.lock:
-            s._stop(); state = jload("state.json", {})
-            if "proxy" in state: SysProxy.restore(state["proxy"])
-            try: os.remove(P("state.json"))
-            except OSError: pass
-            s.on = False; log("отключено")
+        with s.lock: s._off(); log("отключено")
+
+    def _off(s, err=None):
+        """остановить ядро и вернуть прокси системы -> err: после неудачного запуска компьютер не должен остаться с прокси на мёртвый порт"""
+        s._stop(); state = jload("state.json", {})
+        if "proxy" in state: SysProxy.restore(state["proxy"])
+        try: os.remove(P("state.json"))
+        except OSError: pass
+        s.on = False
+        if err: log("не включилось:", err)
+        return err
+
+    def reconnect(s):
+        with s.lock: s.disconnect(); return s.connect()
 
 
 def q(s): return "'" + s.replace("'", "'\\''") + "'"
@@ -769,10 +799,14 @@ def state():
         subs.append({**{k: sb.get(k) for k in ("id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support")}, "ours": ours(sb.get("url") or "")})
     return {"ver": VER, "os": OS_NAME, "on": CORE.on, "since": CORE.since, "line": st.set.get("line"), "set": {k: st.set.get(k) for k in ("mode", "tun", "socks", "http", "hwid", "auto", "autoupd", "rules")}, "upd": UPD,
             "subs": subs, "srvs": [{"key": srvkey(x), "name": x["name"], "kind": x.get("kind", ""), "sub": x["sub"], "ping": PINGS.get(srvkey(x)), "real": srvkey(x) in REAL} for x in st.srvs],
-            "core": bool(xray_path())}
+            "core": bool(xray_path()), "pinged": PINGED}
+
+
+PINGED = False                       # первый замер закончен; до него в окне «…», а не «нет связи»
 
 
 def ping_all():
+    global PINGED
     by = {srvkey(x): ends(x, True) for x in ST.srvs}; res = {}
     def one(hp):
         res[hp] = min([v for v in (tcp_ms(hp[0], hp[1], 2.5) for _ in range(2)) if v is not None], default=None) if hp[0] else None
@@ -781,6 +815,7 @@ def ping_all():
     for t in th: t.join(8)
     for k, v in by.items():
         if time.time() - REAL.get(k, 0) > 600: PINGS[k] = min([res[e] for e in v if res.get(e) is not None], default=None)
+    PINGED = True
 
 
 class H(BaseHTTPRequestHandler):
@@ -833,19 +868,17 @@ class H(BaseHTTPRequestHandler):
                 if k in a: ST.set[k] = bool(a[k])
             if isinstance(a.get("rules"), dict): ST.set["rules"] = {k: str(a["rules"].get(k) or "")[:100000] for k in ("proxy", "direct", "block")}
             ST.save()
-            if CORE.on and ("mode" in a or "tun" in a or "rules" in a): CORE.disconnect(); err = CORE.connect()
+            if CORE.on and ("mode" in a or "tun" in a or "rules" in a): err = CORE.reconnect()
         elif p == "/api/stats": return s.send(200, CORE.stats() or {})
         elif p == "/api/log":
-            try: lg = "".join(open(P("app.log"), encoding="utf-8", errors="replace").readlines()[-150:])
-            except OSError: lg = ""
-            return s.send(200, {"log": lg})
+            return s.send(200, {"log": "\n".join(tail("app.log").splitlines()[-150:])})
         elif p == "/api/check":
             # заблокированный сайт идёт через выход, обычный на входе может уйти напрямую из России: проверяем оба
             pr = urllib.request.ProxyHandler({"https": f"http://127.0.0.1:{ST.set['http']}"}) if CORE.on and not ST.set.get("tun") else urllib.request.ProxyHandler({})
             def trace(host):
                 try:
                     t0 = time.perf_counter()
-                    with urllib.request.build_opener(pr).open(f"https://{host}/cdn-cgi/trace", timeout=10) as r: tr = r.read().decode()
+                    with urllib.request.build_opener(pr).open(f"https://{host}/cdn-cgi/trace", timeout=10 if CORE.on else 4) as r: tr = r.read().decode()
                     loc = re.search(r"loc=(\w+)", tr); return (loc[1] if loc else "?"), int((time.perf_counter() - t0) * 1000)
                 except Exception: return None
             rest = trace("www.cloudflare.com")

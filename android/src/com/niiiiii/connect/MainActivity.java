@@ -32,13 +32,19 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        core = Core.get(this);
+        core = Core.get(this); current = this;
         getWindow().setStatusBarColor(Color.parseColor("#141219")); getWindow().setNavigationBarColor(Color.parseColor("#141219"));
         web = new WebView(this); web.setBackgroundColor(Color.parseColor("#141219"));
-        if (Build.VERSION.SDK_INT >= 35) web.setOnApplyWindowInsetsListener((v, ins) -> {     // Android 15: окно на весь экран — отступы под строку состояния и кнопки
-            android.graphics.Insets i = ins.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
-            v.setPadding(i.left, i.top, i.right, i.bottom); return android.view.WindowInsets.CONSUMED; });
-        WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
+        // Android 15: окно на весь экран. 21.12: отступы даёт рамка вокруг страницы, а не сама страница: WebView свой padding не учитывает,
+        // и содержимое уходило под строку состояния и кнопки. ime — чтобы клавиатура не закрывала поля ввода
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(this); frame.setBackgroundColor(Color.parseColor("#141219")); frame.addView(web);
+        if (Build.VERSION.SDK_INT >= 35) {
+            getWindow().setNavigationBarContrastEnforced(false);
+            frame.setOnApplyWindowInsetsListener((v, ins) -> {
+                android.graphics.Insets i = ins.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom); return android.view.WindowInsets.CONSUMED; });
+        }
+        WebSettings s = web.getSettings(); s.setDomStorageEnabled(true); textZoom(); s.setJavaScriptEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
         // 11.12, аудит: в окне — только своя страница; ссылка наружу открывается в браузере, иначе чужая страница получила бы мост NC
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -53,27 +59,39 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); s.setSaveFormData(false);
         web.setWebChromeClient(null);
         web.addJavascriptInterface(new Bridge(), "NC");
-        setContentView(web);
+        setContentView(frame);
         web.loadUrl("file:///android_asset/ui.html");
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
-        pool.submit(core::pingAll);
+        pool.submit(() -> { core.pingAll(); refresh(); });
         pool.submit(() -> updCheck(false));
-        if (!subLoop) { subLoop = true; new Thread(() -> { while (true) { subAuto(false);
+        if (!subLoop) { subLoop = true; final android.content.Context app = getApplicationContext(); new Thread(() -> { while (true) { subAuto(app, false);
             try { Thread.sleep(600_000L); } catch (InterruptedException e) { return; } } }, "sub-auto").start(); }   // 12.12: подписки сами раз в час (Core.updateDue)
         deep = deepUrl(getIntent());
         // «Подключаться при запуске»: разрешение на VPN уже дано — включаем сразу
         if (core.set.optBoolean("auto") && !NcVpn.on && core.srvs.length() > 0 && VpnService.prepare(this) == null) { Core.note("автоподключение"); startVpn(); }
     }
+    static volatile MainActivity current;       // открытое окно: ему сообщают о новых подписках
+    @Override protected void onDestroy() {
+        if (current == this) current = null;
+        WebView w = web; web = null; if (w != null) { ((android.view.ViewGroup) w.getParent()).removeView(w); w.destroy(); }
+        pool.shutdown(); super.onDestroy();
+    }
+    /** попросить открытое окно перечитать состояние */
+    static void refresh() { MainActivity a = current; if (a != null) a.ui.post(() -> { if (a.web != null) a.web.evaluateJavascript("typeof api=='function'&&api('state').then(draw)", null); }); }
+    /** размер шрифта системы: учитываем до 150 %, дальше экран программы не помещается */
+    void textZoom() { web.getSettings().setTextZoom(Math.round(100 * Math.min(1.5f, getResources().getConfiguration().fontScale))); }
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); if (web != null) textZoom(); }
+
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         if ("com.niiiiii.connect.INSTALL".equals(i.getAction())) {    // ответ установщика Android
             int st = i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999);
             if (st == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) { Intent c = i.getParcelableExtra(Intent.EXTRA_INTENT); if (c != null) startActivity(c.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
-            else if (st != android.content.pm.PackageInstaller.STATUS_SUCCESS) { try { upd.put("busy", false).put("err", "Android не установил обновление" + (st == android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED ? " (отменено)" : "")); } catch (Exception ignored) { } Core.note("обновление: статус " + st); web.evaluateJavascript("api('state').then(draw)", null); }
+            else if (st != android.content.pm.PackageInstaller.STATUS_SUCCESS) { try { upd.put("busy", false).put("err", "Android не установил обновление" + (st == android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED ? " (отменено)" : "")); } catch (Exception ignored) { } Core.note("обновление: статус " + st); web.evaluateJavascript("typeof api=='function'&&api('state').then(draw)", null); }
             return;
         }
         String d = deepUrl(i);
-        if (d != null) { deep = d; web.evaluateJavascript("api('state').then(draw)", null); }
+        if (d != null) { deep = d; web.evaluateJavascript("typeof api=='function'&&api('state').then(draw)", null); }
     }
     /** 11.12: кнопка «Подключить» в кабинете — niiiiii://add/<ссылка подписки>; сами не добавляем, человек жмёт «Добавить» */
     static String deepUrl(Intent i) {
@@ -88,14 +106,14 @@ public class MainActivity extends Activity {
             pool.submit(() -> {
                 String out;
                 try { out = handle(id, path, new JSONObject(args == null || args.isEmpty() ? "{}" : args)); }
-                catch (Exception e) { out = withState("ошибка: " + e.getMessage()); }
+                catch (Throwable e) { Core.note("ошибка " + path + ": " + e); out = withState("ошибка: " + e.getMessage()); }      // Throwable: без ответа кнопка в окне зависала
                 if (out != null) done(id, out);
             });
         }
     }
 
     void done(String id, String json) {
-        ui.post(() -> web.evaluateJavascript("NC_done(" + JSONObject.quote(id) + "," + json + ")", null));
+        ui.post(() -> { if (web != null) web.evaluateJavascript("NC_done(" + JSONObject.quote(id) + "," + json + ")", null); });
     }
 
     String handle(String id, String p, JSONObject a) throws Exception {
@@ -137,12 +155,12 @@ public class MainActivity extends Activity {
             case "updget": err = updInstall(); break;
             case "select":
                 core.set.put("line", a.optString("key")); core.save();
-                if (NcVpn.on) { startService(new Intent(this, NcVpn.class).setAction(NcVpn.START)); err = waitOn(); }
+                if (NcVpn.on) { startVpn(); err = waitOn(); }
                 break;
             case "connect":
                 Intent prep = VpnService.prepare(this);
                 if (prep != null) { pendingId = id; ui.post(() -> startActivityForResult(prep, 7)); return null; }   // ответ — после разрешения
-                startVpn(); err = waitOn(); pool.submit(() -> subAuto(true)); break;     // 12.12: и подписку свежей, вдруг ключ сменился
+                startVpn(); err = waitOn(); pool.submit(() -> subAuto(this, true)); break;     // 12.12: и подписку свежей, вдруг ключ сменился
             case "disconnect": startService(new Intent(this, NcVpn.class).setAction(NcVpn.STOP)); for (int i = 0; i < 30 && NcVpn.on; i++) Thread.sleep(100); break;
             case "set": {
                 String md = a.optString("mode"); if (md.equals("sub") || md.equals("split") || md.equals("global")) core.set.put("mode", md);
@@ -154,7 +172,7 @@ public class MainActivity extends Activity {
                 JSONArray ap = a.optJSONArray("apps");
                 if (ap != null) { JSONArray r = new JSONArray(); for (int i = 0; i < ap.length() && i < 500; i++) { String v = ap.optString(i); if (v.matches("[A-Za-z0-9_.]{1,200}")) r.put(v); } core.set.put("apps", r); NcVpn.rebuild = true; }
                 core.save();
-                if (NcVpn.on && (a.has("mode") || ru != null || ap != null || pf != null)) { startService(new Intent(this, NcVpn.class).setAction(NcVpn.START)); err = waitOn(); }
+                if (NcVpn.on && (a.has("mode") || ru != null || ap != null || pf != null)) { startVpn(); err = waitOn(); }
                 break;
             }
             case "check":
@@ -167,14 +185,13 @@ public class MainActivity extends Activity {
     }
 
     void startVpn() {
+        NcVpn.err = ""; NcVpn.busy = true;          // 21.12: до запуска, иначе быстрая ошибка терялась и человек ждал 15 с
         Intent i = new Intent(this, NcVpn.class).setAction(NcVpn.START);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
     }
     String waitOn() throws InterruptedException {
-        NcVpn.err = ""; long t0 = System.currentTimeMillis();
-        Thread.sleep(300);
-        while (System.currentTimeMillis() - t0 < 15000) { if (!NcVpn.err.isEmpty()) return NcVpn.err; if (NcVpn.on && System.currentTimeMillis() - t0 > 600) return null; Thread.sleep(150); }
-        return NcVpn.on ? null : "не удалось подключиться";
+        for (long t0 = System.currentTimeMillis(); NcVpn.busy && System.currentTimeMillis() - t0 < 15000; ) Thread.sleep(100);
+        return !NcVpn.err.isEmpty() ? NcVpn.err : NcVpn.on && !NcVpn.busy ? null : "не удалось подключиться";
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -187,25 +204,25 @@ public class MainActivity extends Activity {
     String withState(String err) {
         try {
             JSONObject o = new JSONObject().put("deep", deep == null ? JSONObject.NULL : deep).put("ver", Core.VER).put("os", "Android").put("on", NcVpn.on).put("since", NcVpn.since / 1000.0)
-                    .put("line", core.set.optString("line")).put("core", true).put("err", err == null ? JSONObject.NULL : err);
+                    .put("line", core.set.optString("line")).put("core", true).put("pinged", core.pinged).put("err", err == null ? JSONObject.NULL : err);
             deep = null;
             o.put("set", new JSONObject().put("mode", core.set.optString("mode", "sub")).put("tun", true).put("hwid", core.set.optBoolean("hwid", true)).put("socks", Core.SOCKS).put("http", 0)
                     .put("auto", core.set.optBoolean("auto")).put("rules", core.set.optJSONObject("rules")).put("apps", core.set.optJSONArray("apps")).put("poff", core.set.optJSONArray("poff")).put("autoupd", core.set.optBoolean("autoupd", true)));
             o.put("upd", upd);
-            JSONArray subs = new JSONArray();
-            for (int i = 0; i < core.subs.length(); i++) {
-                JSONObject s = core.subs.getJSONObject(i), x = new JSONObject();
+            JSONArray subs = new JSONArray(), cs = core.subs, cv = core.srvs;      // свои ссылки: обновление подписки подменяет списки целиком
+            for (int i = 0; i < cs.length(); i++) {
+                JSONObject s = cs.getJSONObject(i), x = new JSONObject();
                 for (String k : new String[]{"id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support"}) x.put(k, s.opt(k));
                 x.put("ours", Core.ours(s.optString("url")));
                 subs.put(x);
             }
             JSONArray srv = new JSONArray();
-            for (int i = 0; i < core.srvs.length(); i++) {
-                JSONObject s = core.srvs.getJSONObject(i); String k = Core.key(s); Integer pg = core.pings.get(k);
+            for (int i = 0; i < cv.length(); i++) {
+                JSONObject s = cv.getJSONObject(i); String k = Core.key(s); Integer pg = core.pings.get(k);
                 srv.put(new JSONObject().put("key", k).put("name", s.optString("name")).put("kind", s.optString("kind")).put("sub", s.optString("sub")).put("ping", pg == null ? JSONObject.NULL : pg).put("real", core.realAt.containsKey(k)));
             }
             return o.put("subs", subs).put("srvs", srv).toString();
-        } catch (Exception e) { return "{\"err\":\"" + e.getMessage() + "\"}"; }
+        } catch (Exception e) { return "{\"err\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}"; }
     }
 
     long lastStat, statSince, sessTotal;
@@ -226,14 +243,15 @@ public class MainActivity extends Activity {
         return appsCache = r;
     }
 
-    static byte[] httpGet(String u, int max) throws Exception {
+    static byte[] httpGet(String u, int max) throws Exception { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); httpGet(u, max, o); return o.toByteArray(); }
+    /** скачать в поток: выпуск 40 МБ в памяти целиком на слабом телефоне роняет программу (21.12) */
+    static void httpGet(String u, int max, java.io.OutputStream o) throws Exception {
         java.net.HttpURLConnection q = (java.net.HttpURLConnection) new java.net.URL(u).openConnection(java.net.Proxy.NO_PROXY);
         q.setConnectTimeout(15000); q.setReadTimeout(60000); q.setRequestProperty("User-Agent", "NiiiiiiConnect");
         if (q.getResponseCode() != 200) throw new Exception("GitHub ответил " + q.getResponseCode());
         try (java.io.InputStream in = q.getInputStream()) {
-            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[65536]; int n;
-            while ((n = in.read(b)) > 0) { o.write(b, 0, n); if (o.size() > max) throw new Exception("файл слишком большой"); }
-            return o.toByteArray();
+            byte[] b = new byte[65536]; int n; long all = 0;
+            while ((n = in.read(b)) > 0) { all += n; if (all > max) throw new Exception("файл слишком большой"); o.write(b, 0, n); }
         }
     }
     static int[] vnum(String v) { String[] p = v.replaceAll("[^0-9.]", "").split("\\."); int[] r = new int[3]; for (int i = 0; i < 3 && i < p.length; i++) try { r[i] = Integer.parseInt(p[i]); } catch (Exception ignored) { } return r; }
@@ -264,31 +282,31 @@ public class MainActivity extends Activity {
             android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
             if (!updFile(v).exists() && cm != null && !cm.isActiveNetworkMetered()) { updDownload(v); upd = new JSONObject().put("ver", v).put("ready", true); }
             Core.note("есть версия " + v);
-            ui.post(() -> web.evaluateJavascript("api('state').then(draw)", null));
+            ui.post(() -> web.evaluateJavascript("typeof api=='function'&&api('state').then(draw)", null));
         } catch (Exception e) { updErr = String.valueOf(e.getMessage()); Core.note("проверка обновлений: " + e.getMessage()); }
     }
     @Override protected void onResume() {
-        super.onResume(); if (core != null) pool.submit(() -> { updCheck(false); subAuto(false); });
+        super.onResume(); if (core != null) pool.submit(() -> { updCheck(false); subAuto(this, false); });
         // 12.12: страница не отвечает после сна — загрузить заново (иначе пустое окно до перезапуска)
         if (web != null) { final boolean[] ok = {false}; web.evaluateJavascript("typeof draw", r -> ok[0] = true);
             ui.postDelayed(() -> { if (!ok[0] && web != null) { core.note("страница не ответила после сна — перезагружаю"); web.reload(); } }, 2500); }
     }
 
     /** 12.12: обновить подписки, срок которых вышел (fresh — при подключении, старше 10 минут); сменился ключ выбранного сервера — переподключить */
-    void subAuto(boolean fresh) {
-        int r = core.updateDue(fresh); if (r == 0) return;
-        if (r == 2 && NcVpn.on) { core.note("сервер в подписке изменился — переподключаю"); startService(new Intent(this, NcVpn.class).setAction(NcVpn.START)); }
-        core.pingAll(); ui.post(() -> { if (web != null) web.evaluateJavascript("api('state').then(draw)", null); });
+    static void subAuto(android.content.Context ctx, boolean fresh) {      // 21.12: без ссылки на окно — цикл обновления живёт дольше него
+        Core core = Core.get(ctx); int r = core.updateDue(fresh); if (r == 0) return;
+        if (r == 2 && NcVpn.on) { Core.note("сервер в подписке изменился — переподключаю"); ctx.startService(new Intent(ctx, NcVpn.class).setAction(NcVpn.START)); }
+        core.pingAll(); refresh();
     }
     void updDownload(String v) throws Exception {
         String name = "NiiiiiiConnect-" + v + ".apk", base = "https://github.com/" + REPO + "/releases/download/v" + v + "/";
         java.util.regex.Matcher w = java.util.regex.Pattern.compile("([0-9a-f]{64})\\s+\\*?" + java.util.regex.Pattern.quote(name)).matcher(new String(httpGet(base + "SHA256SUMS.txt", 1 << 16), "UTF-8"));
         if (!w.find()) throw new Exception("в выпуске нет контрольной суммы");
-        byte[] apk = httpGet(base + name, 200 << 20);
-        StringBuilder h = new StringBuilder(); for (byte x : java.security.MessageDigest.getInstance("SHA-256").digest(apk)) h.append(String.format("%02x", x));
-        if (!h.toString().equals(w.group(1))) throw new Exception("контрольная сумма не совпала");
+        java.io.File t = new java.io.File(getCacheDir(), name + ".part"); java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        try (java.io.OutputStream o = new java.security.DigestOutputStream(new java.io.FileOutputStream(t), md)) { httpGet(base + name, 200 << 20, o); } catch (Exception e) { t.delete(); throw e; }
+        StringBuilder h = new StringBuilder(); for (byte x : md.digest()) h.append(String.format("%02x", x));
+        if (!h.toString().equals(w.group(1))) { t.delete(); throw new Exception("контрольная сумма не совпала"); }
         for (java.io.File f : getCacheDir().listFiles()) if (f.getName().endsWith(".apk")) f.delete();
-        java.io.File t = new java.io.File(getCacheDir(), name + ".part"); try (java.io.FileOutputStream o = new java.io.FileOutputStream(t)) { o.write(apk); }
         if (!t.renameTo(updFile(v))) throw new Exception("не удалось сохранить файл");
     }
     /** кнопка «Обновить»: скачать (если ещё нет) и передать установщику Android — он спросит подтверждение */
