@@ -59,28 +59,116 @@ public final class Core {
 
     public static synchronized Core get(Context c) { if (inst == null) inst = new Core(c.getApplicationContext()); return inst; }
 
-    Core(Context c) {
-        dir = c.getFilesDir();
+    final Context ctx;      // для переподключения из таймера «Подробно на час»; null в проверках без Android
+    Core(Context c) { this(c.getFilesDir(), c); }
+    /** для проверок в dalvikvm: только папка с данными */
+    Core(File d, Context c) {
+        dir = d; ctx = c;
         subs = readArr("subs.json"); srvs = readArr("servers.json");
         set = readObj("settings.json");
         try {
             if (!set.has("mode")) set.put("mode", "sub"); if (!set.has("hwid")) set.put("hwid", true); if (!set.has("auto")) set.put("auto", false);
             if (!set.has("rules")) set.put("rules", new JSONObject().put("proxy", "").put("direct", "").put("block", "")); if (!set.has("apps")) set.put("apps", new JSONArray()); if (!set.has("poff")) set.put("poff", new JSONArray()); if (!set.has("autoupd")) set.put("autoupd", true);
+            // 1.2.0: профили маршрутизации; mode и rules остаются и пишутся дальше — откат на 1.1.20 не теряет выбор
+            if (set.optJSONObject("route") == null) set.put("route", Routing.rmigrate(Routing.copy(set).put("sub", subRoute() == null ? JSONObject.NULL : subRoute())));
         } catch (JSONException ignored) { }
+        if (ctx != null) startLogvTimer();
+    }
+    /** профиль маршрутизации первой подписки, где он есть (как subroute эталона) */
+    JSONObject subRoute() {
+        for (int i = 0; i < subs.length(); i++) { JSONObject s = subs.optJSONObject(i); if (s != null && s.optJSONObject("routing") != null) return s.optJSONObject("routing"); }
+        return null;
     }
 
-    // ---------- журнал (последние 200 строк, для «Настройки» → «Журнал») ----------
-    static final java.util.ArrayDeque<String> LOG = new java.util.ArrayDeque<>();
-    public static void note(String s) {
-        synchronized (LOG) { LOG.addLast(new java.text.SimpleDateFormat("dd.MM HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) + "  " + s); while (LOG.size() > 200) LOG.removeFirst(); }
+    // ---------- журнал (1.2.0): записи {t, lv, src, m}; lv: e ошибки, w важное, i всё, d отладка; программа — 500 в памяти ----------
+    static final java.util.ArrayDeque<JSONObject> LOG = new java.util.ArrayDeque<>();
+    public static void note(String s) { note(s, "i"); }
+    public static void note(String s, String lv) {
+        try { JSONObject e = new JSONObject().put("t", System.currentTimeMillis()).put("lv", lv).put("src", "app").put("m", s);
+            synchronized (LOG) { LOG.addLast(e); while (LOG.size() > 500) LOG.removeFirst(); } } catch (JSONException ignored) { }
     }
-    public static String log() { synchronized (LOG) { return String.join("\n", LOG); } }
+    static final long LOG_MAX = 512 * 1024;
+    /** журналы ядра больше 512 КБ — прошлая часть остаётся в name.1 (при каждом подключении, как эталон) */
+    void rotate(String n) { File f = new File(dir, n); if (f.length() > LOG_MAX) { File o = new File(dir, n + ".1"); o.delete(); f.renameTo(o); } }
+    /** конец файла без чтения его целиком */
+    String tail(String n, int size) {
+        File f = new File(dir, n); if (!f.exists()) return "";
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+            long st = Math.max(0, r.length() - size); r.seek(st); byte[] b = new byte[(int) (r.length() - st)]; r.readFully(b); return new String(b, StandardCharsets.UTF_8);
+        } catch (Exception e) { return ""; }
+    }
+    static final Pattern XLINE = Pattern.compile("^([0-9]{4})/([0-9][0-9])/([0-9][0-9]) ([0-9][0-9]):([0-9][0-9]):([0-9][0-9])(?:\\.[0-9]+)? (?:\\[([A-Za-z0-9_]+)\\] )?(.*)$", Pattern.UNIX_LINES);
+    static String xlv(String s) { return "Error".equals(s) ? "e" : "Warning".equals(s) ? "w" : "Debug".equals(s) ? "d" : "i"; }
+    /** записи программы и ядра (xray.log, access.log) по времени, последние 800 */
+    public List<JSONObject> logItems() {
+        List<JSONObject> out; synchronized (LOG) { out = new ArrayList<>(LOG); }
+        for (String n : new String[]{"xray.log", "access.log"}) {
+            String[] ls = tail(n, 128 * 1024).split("\\r?\\n");
+            for (int i = Math.max(0, ls.length - 400); i < ls.length; i++) {
+                Matcher m = XLINE.matcher(ls[i]); if (!m.find()) continue;
+                // время в строках ядра — UTC: Go на Android не знает часового пояса системы (проверено на эмуляторе 22.12)
+                java.util.Calendar c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+                c.set(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) - 1, Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5)), Integer.parseInt(m.group(6)));
+                c.set(java.util.Calendar.MILLISECOND, 0);
+                try { out.add(new JSONObject().put("t", c.getTimeInMillis()).put("lv", xlv(m.group(7))).put("src", "core").put("m", m.group(8))); } catch (JSONException ignored) { }
+            }
+        }
+        java.util.Collections.sort(out, (a, b) -> Long.compare(a.optLong("t"), b.optLong("t")));
+        return out.size() > 800 ? new ArrayList<>(out.subList(out.size() - 800, out.size())) : out;
+    }
+    static int lvn(String l) { return "e".equals(l) ? 0 : "w".equals(l) ? 1 : "d".equals(l) ? 3 : 2; }
+    public List<JSONObject> logPick(String lv, String q) {
+        q = q == null ? "" : q.toLowerCase(java.util.Locale.ROOT); int lim = lvn(lv); List<JSONObject> r = new ArrayList<>();
+        for (JSONObject x : logItems()) if (lvn(x.optString("lv")) <= lim && (q.isEmpty() || x.optString("m").toLowerCase(java.util.Locale.ROOT).contains(q))) r.add(x);
+        return r;
+    }
+    public static String logText(List<JSONObject> items) {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("dd.MM HH:mm:ss", java.util.Locale.ROOT); StringBuilder b = new StringBuilder();
+        for (JSONObject x : items) {
+            String l = x.optString("lv"); if (b.length() > 0) b.append('\n');
+            b.append(f.format(new java.util.Date(x.optLong("t")))).append("  ").append("e".equals(l) ? "ошибка" : "w".equals(l) ? "важное" : "d".equals(l) ? "отладка" : "инфо")
+             .append("  ").append("core".equals(x.optString("src")) ? "ядро" : "программа").append("  ").append(x.optString("m"));
+        }
+        return b.toString();
+    }
+    /** имена серверов для вырезания: адреса входов всех серверов и хосты ссылок подписок */
+    public List<String> maskHosts() {
+        Set<String> h = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < srvs.length(); i++) { JSONObject s = srvs.optJSONObject(i); if (s != null) h.addAll(endHosts(s)); }
+        for (int i = 0; i < subs.length(); i++) { JSONObject s = subs.optJSONObject(i); String u = s == null ? "" : s.optString("url"); if (!u.isEmpty()) try { String x = new URL(u).getHost(); if (x != null && !x.isEmpty()) h.add(x); } catch (Exception ignored) { } }
+        h.remove(""); return new ArrayList<>(h);
+    }
+
+    // ---------- «Подробно на час» (1.2.0): set.logv — конец в мс; ядро debug и журнал соединений ----------
+    public boolean logvOn() { return set.optLong("logv", 0) > System.currentTimeMillis(); }
+    /** включить или выключить; при подключении ядро перезапускается (перерыв около секунды) */
+    public void logvSet(boolean on) {
+        try { set.put("logv", on ? System.currentTimeMillis() + LOGV_MS : 0); } catch (JSONException ignored) { }
+        save(); note("подробный журнал " + (on ? "включён на час" : "выключен"), "w");
+        if (NcVpn.on && ctx != null) reconnect();
+    }
+    void reconnect() {
+        NcVpn.err = ""; NcVpn.busy = true;          // как MainActivity.startVpn: ожидание подключения видит запуск сразу
+        try { android.content.Intent i = new android.content.Intent(ctx, NcVpn.class).setAction(NcVpn.START);
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i); else ctx.startService(i); }
+        catch (Exception e) { NcVpn.busy = false; note("переподключение: " + e.getMessage(), "e"); }
+    }
+    /** таймер на всё время жизни программы (и при свёрнутом окне: подключение держит программу службой). После перезапуска
+     *  программы истёкший срок тоже выключается: Core создаётся заново, первая проверка — сразу */
+    void startLogvTimer() {
+        Thread t = new Thread(() -> {
+            while (true) {
+                try { if (set.optLong("logv", 0) != 0 && !logvOn()) logvSet(false); } catch (Exception e) { note("подробный журнал: " + e.getMessage(), "e"); }
+                try { Thread.sleep(LOGV_TICK); } catch (InterruptedException e) { return; }
+            }
+        }, "logv"); t.setDaemon(true); t.start();
+    }
+    static final long LOGV_MS = 3600_000L, LOGV_TICK = 30_000L;
     /** подписка Niiiiii VPS: домен по отпечатку (как OurSub на Windows) — в открытом коде нет адреса */
     public static boolean ours(String url) {
         try { String[] h = new URL(url).getHost().toLowerCase(java.util.Locale.ROOT).split("\\."); return h.length >= 2 && sha(h[h.length - 2] + "." + h[h.length - 1]).startsWith("3fe80bf3d96f5372"); }
         catch (Exception e) { return false; }
     }
-    /** строки «Свои правила» -> [домены, адреса] */
     /** 11.12, 1.1.10: программы, которым в России нужен сервер. Их адреса идут через сервер всегда, кроме выключенных в «Программы» (set.poff).
      *  Android не говорит ядру, какая программа открыла соединение, поэтому правило — по адресам самой программы. */
     static final String[][] KNOWN = {
@@ -106,15 +194,6 @@ public final class Core {
     };
     static boolean known(String pkg) { for (String[] k : KNOWN) if (k[0].equals(pkg)) return true; return false; }
 
-    static JSONArray[] splitRules(String text) {
-        JSONArray dom = new JSONArray(), ip = new JSONArray(); int n = 0;
-        for (String x : String.valueOf(text).split("\n")) {
-            x = x.trim(); if (x.isEmpty() || x.startsWith("#")) continue; if (++n > 2000) break;
-            boolean isIp = x.startsWith("geoip:") || x.matches("[\\d.]+(/\\d{1,2})?") || (x.contains(":") && x.matches("[0-9a-fA-F:]+(/\\d{1,3})?"));
-            (isIp ? ip : dom).put(x);
-        }
-        return new JSONArray[]{dom, ip};
-    }
     /** теги исходящих, которые не считаем в скорости: напрямую, блок, DNS */
     public volatile Set<String> skip = new HashSet<>();
 
@@ -193,7 +272,7 @@ public final class Core {
                 if (now - s.optLong("updated", 0) < every || now - s.optLong("tried", 0) < 600_000L) continue;
                 s.put("tried", now); if (update(s) == null) any = true;
             }
-        } catch (Exception e) { note("автообновление подписок: " + e.getMessage()); }
+        } catch (Exception e) { note("автообновление подписок: " + e.getMessage(), "w"); }
         if (!any) return 0;
         note("подписки обновлены сами");
         JSONObject now2 = server(set.optString("line"));
@@ -228,8 +307,9 @@ public final class Core {
         for (String k : new String[]{"upload", "download", "total", "expire"}) { Matcher m = Pattern.compile(k + "\\s*=\\s*(\\d+)").matcher(ui); s.put(k, m.find() ? Long.parseLong(m.group(1)) : 0); }
         s.put("web", hdr(h, "profile-web-page-url")); s.put("support", hdr(h, "support-url"));
         String an = hdr(h, "announce"); s.put("announce", an.length() > 300 ? an.substring(0, 300) : an);   // 12.12: уведомление кабинета   // 11.12: кнопка «Продлить» на главном экране
-        Matcher m = Pattern.compile("happ://routing/\\w+/([A-Za-z0-9+/=_-]+)").matcher(hdr(h, "routing"));
-        if (m.find()) { try { s.put("routing", new JSONObject(new String(b64(m.group(1)), StandardCharsets.UTF_8))); } catch (Exception ignored) { } }
+        try { s.put("geoh", Integer.parseInt(hdr(h, "routing-geo-update-interval").trim())); } catch (Exception ignored) { }   // 1.2.0: как у INCY, часы
+        String rh = raw(h, "routing");             // 1.2.0: заголовок по INCY — ссылка incy://, happ://, ://routing/… или голый base64
+        if (!rh.isEmpty()) { Routing.Res pr = Routing.rimport(rh); if (pr.v != null) s.put("routing", pr.v); }
         synchronized (this) {
             JSONArray keep = new JSONArray();
             for (int i = 0; i < srvs.length(); i++) if (!s.getString("id").equals(srvs.getJSONObject(i).optString("sub"))) keep.put(srvs.get(i));
@@ -238,6 +318,10 @@ public final class Core {
         }
         s.put("count", list.length()).put("updated", System.currentTimeMillis()).put("error", ""); save();
         return null;
+    }
+    static String raw(Map<String, List<String>> h, String k) {
+        for (Map.Entry<String, List<String>> e : h.entrySet()) if (e.getKey() != null && e.getKey().equalsIgnoreCase(k) && !e.getValue().isEmpty()) return String.valueOf(e.getValue().get(0));
+        return "";
     }
     static String hdr(Map<String, List<String>> h, String k) {
         for (Map.Entry<String, List<String>> e : h.entrySet())
@@ -429,90 +513,168 @@ public final class Core {
         String n = r.optString("network", "tcp,udp").replace(" ", "");
         return (r.has("outboundTag") || r.has("balancerTag")) && (n.equals("tcp,udp") || n.equals("udp,tcp"));
     }
-    static JSONObject dns(JSONObject prof) throws JSONException {
-        if (prof == null) prof = new JSONObject();
-        JSONObject d = new JSONObject().put("servers", new JSONArray()
-                .put(new JSONObject().put("address", prof.optString("DomesticDNSIP", "77.88.8.8").isEmpty() ? "77.88.8.8" : prof.optString("DomesticDNSIP", "77.88.8.8"))
-                        .put("domains", arr("geosite:category-ru", "domain:ru", "domain:su", "domain:xn--p1ai")).put("skipFallback", true))
-                .put(prof.optString("RemoteDns", "https://1.1.1.1/dns-query").isEmpty() ? "https://1.1.1.1/dns-query" : prof.optString("RemoteDns", "https://1.1.1.1/dns-query"))).put("queryStrategy", "UseIPv4");
-        if (prof.optJSONObject("DnsHosts") != null) d.put("hosts", prof.getJSONObject("DnsHosts"));
-        return d;
+    /** конфиг для ядра: свой вход tun (VPN Android) и SOCKS для проверки. 1.2.0: правила собирает Routing.route — одинаково с ПК (tests/routing/cases.json) */
+    public JSONObject build(JSONObject sv) throws Exception { return build(sv, set.optJSONObject("route")); }
+    /** профиль подписки сервера: его подписки, иначе первый, где он есть */
+    JSONObject subProf(JSONObject sv) {
+        JSONObject sb = sv == null ? null : sub(sv.optString("sub")); JSONObject prof = sb != null ? sb.optJSONObject("routing") : null;
+        return prof != null ? prof : subRoute();
     }
-
-    /** конфиг для ядра: свой вход tun (VPN Android) и SOCKS для проверки */
-    public JSONObject build(JSONObject sv) throws Exception { return build(sv, set.optString("mode", "sub")); }
-    JSONObject build(JSONObject sv, String mode) throws Exception {
-        JSONObject sb = sub(sv.optString("sub")); JSONObject prof = sb != null ? sb.optJSONObject("routing") : null;
-        if (prof == null) for (int i = 0; i < subs.length() && prof == null; i++) prof = subs.getJSONObject(i).optJSONObject("routing");
-        JSONObject c; String proxy;
+    /** вход Routing.route для сервера (без правила программ, его добавляет build) */
+    JSONObject routeInput(JSONObject sv, JSONObject rs, JSONArray jsonRules, String jsonDs, JSONObject tags) throws JSONException {
+        if (rs == null) rs = new JSONObject().put("cur", "sub").put("my", new JSONArray());
+        JSONArray ends = new JSONArray();
+        for (int i = 0; i < srvs.length(); i++) { JSONObject x = srvs.optJSONObject(i); if (x != null) for (String h : endHosts(x)) ends.put(h); }
+        JSONObject prof = subProf(sv);
+        return new JSONObject().put("cur", rs.opt("cur") == null ? JSONObject.NULL : rs.opt("cur")).put("my", rs.opt("my") == null ? JSONObject.NULL : rs.opt("my"))
+                .put("sub", prof == null ? JSONObject.NULL : prof).put("json", sv.has("json")).put("json_rules", jsonRules).put("json_ds", jsonDs)
+                .put("own", set.optJSONObject("rules") == null ? new JSONObject() : set.optJSONObject("rules")).put("ends", ends).put("tags", tags);
+    }
+    JSONObject build(JSONObject sv, JSONObject rs) throws Exception {
+        JSONObject c; String proxy; JSONArray rules = new JSONArray();
         if (sv.has("json")) {
             c = new JSONObject(sv.getJSONObject("json").toString()); c.remove("meta"); c.remove("remarks");
             JSONObject rt = c.optJSONObject("routing"); if (rt == null) c.put("routing", rt = new JSONObject());
-            JSONArray rules = new JSONArray(), cur = rt.optJSONArray("rules"); JSONObject last = null;
-            for (int i = 0; cur != null && i < cur.length(); i++) { JSONObject r = cur.getJSONObject(i); if (r.has("inboundTag")) continue; rules.put(r); if (catchAll(r)) last = r; }
+            JSONArray cur = rt.optJSONArray("rules"); JSONObject last = null;
+            for (int i = 0; cur != null && i < cur.length(); i++) { JSONObject r = cur.optJSONObject(i); if (r == null || r.has("inboundTag")) continue; rules.put(r); if (catchAll(r)) last = r; }
             String first = "proxy"; JSONArray o = c.getJSONArray("outbounds");
             for (int i = 0; i < o.length(); i++) { String p = o.getJSONObject(i).optString("protocol"); if (!p.equals("freedom") && !p.equals("blackhole") && !p.equals("dns")) { first = o.getJSONObject(i).optString("tag", "proxy"); break; } }
             proxy = last != null ? (last.has("balancerTag") ? "b:" + last.getString("balancerTag") : "o:" + last.getString("outboundTag")) : "o:" + first;
-            rt.put("rules", rules);
         } else {
             String[] nm = new String[1]; JSONObject ob = outbound(sv.getString("link"), nm); ob.put("tag", "proxy");
-            c = new JSONObject().put("outbounds", new JSONArray().put(ob)).put("routing", new JSONObject().put("rules", new JSONArray())).put("dns", dns(prof));
-            proxy = "o:proxy"; if (mode.equals("sub")) mode = prof != null ? "split" : "global";
+            c = new JSONObject().put("outbounds", new JSONArray().put(ob)).put("routing", new JSONObject());
+            proxy = "o:proxy";
         }
         JSONArray outs = c.getJSONArray("outbounds");
         String direct = tag(outs, "freedom", "direct"), block = tag(outs, "blackhole", "block");
         if (!hasTag(outs, direct)) outs.put(new JSONObject().put("tag", direct).put("protocol", "freedom"));
         if (!hasTag(outs, block)) outs.put(new JSONObject().put("tag", block).put("protocol", "blackhole"));
-        String dnsOut = null; for (int i = 0; i < outs.length(); i++) if (outs.getJSONObject(i).optString("protocol").equals("dns")) dnsOut = outs.getJSONObject(i).optString("tag", "dns-out");
+        String dnsOut = null; for (int i = 0; i < outs.length() && dnsOut == null; i++) if (outs.getJSONObject(i).optString("protocol").equals("dns")) dnsOut = outs.getJSONObject(i).optString("tag", "dns-out");
         if (dnsOut == null) { dnsOut = "dns-out"; outs.put(new JSONObject().put("tag", dnsOut).put("protocol", "dns")); }
-        JSONObject rt = c.getJSONObject("routing"); JSONArray cur = rt.optJSONArray("rules"), body = new JSONArray();
-        JSONArray dr = new JSONArray();
-        for (int i = 0; cur != null && i < cur.length(); i++) if (dnsOut.equals(cur.getJSONObject(i).optString("outboundTag"))) dr.put(cur.get(i));
-        if (mode.equals("global") || (mode.equals("split") && prof != null)) {
-            for (int i = 0; i < dr.length(); i++) body.put(dr.get(i));
-            body.put(rule("o:" + direct, null, arr("77.88.8.8", "77.88.8.1"))).put(rule(proxy, null, arr("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4")));
-            if (mode.equals("global")) body.put(rule("o:" + direct, null, arr("geoip:private"))).put(rule(proxy, null, null).put("network", "tcp,udp"));
-            else {
-                String ord = prof.optString("RouteOrder", ""); if (ord.isEmpty()) ord = "block-proxy-direct";
-                for (String w : ord.split("-")) {
-                    String t = w.equals("block") ? "o:" + block : w.equals("proxy") ? proxy : "o:" + direct, k = w.equals("block") ? "Block" : w.equals("proxy") ? "Proxy" : "Direct";
-                    JSONArray s = prof.optJSONArray(k + "Sites"), ip = prof.optJSONArray(k + "Ip");
-                    if (s != null && s.length() > 0) body.put(rule(t, s, null)); if (ip != null && ip.length() > 0) body.put(rule(t, null, ip));
-                }
-                body.put(rule("o:" + direct, null, arr("geoip:private")));
-                body.put(rule("true".equalsIgnoreCase(prof.optString("GlobalProxy")) ? proxy : "o:" + direct, null, null).put("network", "tcp,udp"));
-            }
-        } else body = cur != null ? cur : new JSONArray();
-        JSONArray all = new JSONArray().put(new JSONObject().put("type", "field").put("inboundTag", arr("tun-in")).put("port", "53").put("outboundTag", dnsOut));
-        // 13.12 (сессия тарифов: SSH на входы зависал — адрес входа уходил в туннель): адреса входов всех серверов — напрямую
-        java.util.LinkedHashSet<String> eh = new java.util.LinkedHashSet<>();
-        for (int i = 0; i < srvs.length(); i++) for (String e : ends(srvs.optJSONObject(i))) { int q = e.lastIndexOf(':'); String h = (q > 0 ? e.substring(0, q) : e).replace("[", "").replace("]", ""); if (!h.isEmpty()) eh.add(h); }
-        JSONArray eip = new JSONArray(), edom = new JSONArray();
-        for (String h : eh) if (h.matches("[0-9.]+|[0-9a-fA-F:]*:[0-9a-fA-F:]*")) eip.put(h); else edom.put("full:" + h);
-        if (edom.length() > 0) all.put(rule("o:" + direct, edom, null)); if (eip.length() > 0) all.put(rule("o:" + direct, null, eip));
-        // 11.12: свои правила (как на Windows) — выше правил подписки: блок, напрямую, через сервер
-        JSONObject my = set.optJSONObject("rules");
-        for (String[] k : new String[][]{{"block", "o:" + block}, {"direct", "o:" + direct}, {"proxy", proxy}}) {
-            JSONArray[] di = splitRules(my != null ? my.optString(k[0]) : "");
-            if (di[0].length() > 0) all.put(rule(k[1], di[0], null)); if (di[1].length() > 0) all.put(rule(k[1], null, di[1]));
-        }
-        java.util.Set<String> off = new java.util.HashSet<>(), seen = new java.util.HashSet<>(); JSONArray po = set.optJSONArray("poff"), kd = new JSONArray();
+        JSONObject rt = c.getJSONObject("routing");
+        JSONObject in = routeInput(sv, rs, rules, rt.optString("domainStrategy"), new JSONObject().put("proxy", proxy).put("direct", direct).put("block", block).put("dns", dnsOut));
+        // 11.12, 1.1.10: программы, которым нужен сервер (KNOWN без выключенных в «Программы») — место платформы после своих списков
+        java.util.Set<String> off = new java.util.HashSet<>(), seen = new java.util.LinkedHashSet<>(); JSONArray po = set.optJSONArray("poff");
         for (int i = 0; po != null && i < po.length(); i++) off.add(po.optString(i));
-        for (String[] k : KNOWN) if (!off.contains(k[0])) for (String d : k[1].split(",")) if (seen.add(d)) kd.put(d);
-        if (kd.length() > 0) all.put(rule(proxy, kd, null));
-        for (int i = 0; i < body.length(); i++) all.put(body.get(i));
+        for (String[] k : KNOWN) if (!off.contains(k[0])) for (String d : k[1].split(",")) seen.add(d);
+        JSONArray apps = new JSONArray(); if (!seen.isEmpty()) apps.put(rule(proxy, arr(seen.toArray(new String[0])), null));
+        in.put("apps", apps);
+        JSONObject r = Routing.route(in);
+        JSONArray all = new JSONArray().put(new JSONObject().put("type", "field").put("inboundTag", arr("tun-in")).put("port", "53").put("outboundTag", dnsOut));
+        JSONArray rr = r.getJSONArray("rules"); for (int i = 0; i < rr.length(); i++) all.put(rr.get(i));
         rt.put("rules", all);
-        if (!rt.has("domainStrategy")) rt.put("domainStrategy", prof != null && !prof.optString("DomainStrategy").isEmpty() ? prof.optString("DomainStrategy") : "IPIfNonMatch");
+        rt.put("domainStrategy", r.getString("domainStrategy"));
+        if (r.opt("dns") instanceof JSONObject) c.put("dns", r.getJSONObject("dns"));
         JSONObject sn = new JSONObject().put("enabled", true).put("destOverride", arr("http", "tls", "quic")).put("routeOnly", true);
         c.put("inbounds", new JSONArray()
                 .put(new JSONObject().put("tag", "tun-in").put("protocol", "tun").put("settings", new JSONObject().put("name", "xray0").put("MTU", 1500)).put("sniffing", sn))
                 .put(new JSONObject().put("tag", "socks-in").put("protocol", "socks").put("listen", "127.0.0.1").put("port", SOCKS).put("settings", new JSONObject().put("udp", false).put("auth", "password").put("accounts", new JSONArray().put(new JSONObject().put("user", SU).put("pass", SP)))).put("sniffing", sn)));
-        c.put("log", new JSONObject().put("loglevel", "warning"));
+        // 1.2.0: ядро пишет в файлы; «Подробно на час» — debug и журнал соединений
+        boolean v = logvOn();
+        c.put("log", new JSONObject().put("loglevel", v ? "debug" : "warning").put("error", new File(dir, "xray.log").getAbsolutePath()).put("access", v ? new File(dir, "access.log").getAbsolutePath() : "none"));
         // счётчики трафика для скорости на главном экране (queryAllOutboundTrafficStats)
         c.put("stats", new JSONObject()).put("policy", new JSONObject().put("system", new JSONObject().put("statsOutboundUplink", true).put("statsOutboundDownlink", true)));
         Set<String> sk = new HashSet<>(); for (int i = 0; i < outs.length(); i++) { JSONObject o = outs.getJSONObject(i); String pr = o.optString("protocol"); if (pr.equals("freedom") || pr.equals("blackhole") || pr.equals("dns")) sk.add(o.optString("tag")); }
         skip = sk;
         return c;
+    }
+    static final JSONObject ALL = new JSONObject();
+    static { try { ALL.put("cur", "all").put("my", new JSONArray()); } catch (JSONException ignored) { } }
+
+    // ---------- базы профиля (1.2.0, как geo_dir/geo_fetch эталона и FetchGeo Windows) ----------
+    static final long GEO_MAX = 30L << 20;
+    /** профиль, по которому идут правила выбранного (или данного) сервера: из него берутся адреса баз */
+    public JSONObject curProf(JSONObject sv) {
+        if (sv == null) sv = server(set.optString("line"));
+        JSONObject rs = set.optJSONObject("route"); if (rs == null) rs = new JSONObject();
+        try {
+            JSONObject prof = subProf(sv);
+            return Routing.pickProfile(new JSONObject().put("cur", rs.opt("cur") == null ? JSONObject.NULL : rs.opt("cur")).put("my", rs.opt("my") == null ? JSONObject.NULL : rs.opt("my"))
+                    .put("sub", prof == null ? JSONObject.NULL : prof).put("json", sv != null && sv.has("json")));
+        } catch (JSONException e) { return null; }
+    }
+    /** своя папка баз профиля geo/<8 знаков sha256(gi+"\n"+gs)> или null, если у профиля нет обоих адресов */
+    File geoDir(JSONObject p) {
+        String gi = Routing.rdoh(Routing.rstr(p, "Geoipurl")), gs = Routing.rdoh(Routing.rstr(p, "Geositeurl"));
+        return gi.isEmpty() || gs.isEmpty() ? null : new File(new File(dir, "geo"), sha(gi + "\n" + gs).substring(0, 8));
+    }
+    /** папка, где ядро ищет geoip.dat и geosite.dat: базы профиля, если обе скачаны, иначе встроенные (filesDir) */
+    public String assetDir(JSONObject sv) {
+        File d = geoDir(curProf(sv));
+        return d != null && new File(d, "geoip.dat").exists() && new File(d, "geosite.dat").exists() ? d.getAbsolutePath() : dir.getAbsolutePath();
+    }
+    /** для экрана: есть ли у профиля свои адреса баз и когда скачаны (мс, 0 — встроенные) */
+    public JSONObject geoInfo() {
+        try { File d = geoDir(curProf(null)); File f = d == null ? null : new File(d, "geosite.dat");
+            return new JSONObject().put("own", d != null).put("t", f != null && f.exists() ? f.lastModified() : 0); }
+        catch (Exception e) { try { return new JSONObject().put("own", false).put("t", 0); } catch (JSONException x) { return new JSONObject(); } }
+    }
+    /** скачать базы профиля, если их нет или они старше интервала (routing-geo-update-interval подписки, иначе 72 ч); null — ничего не делали или успех.
+     *  Через подключение, если оно есть (сама программа идёт мимо туннеля — через SOCKS ядра). Скачивается рядом (.new) и подменяется, при ошибке остаются прежние */
+    public String geoFetch(JSONObject p, boolean force) {
+        File d = geoDir(p); if (d == null) return null;
+        String gi = Routing.rdoh(Routing.rstr(p, "Geoipurl")), gs = Routing.rdoh(Routing.rstr(p, "Geositeurl"));
+        long hours = 72;
+        for (int i = 0; i < subs.length(); i++) { JSONObject x = subs.optJSONObject(i); long g = x == null ? 0 : x.optLong("geoh", 0);
+            if (x != null && 0 < g && g <= 8760 && Routing.same(x.opt("routing"), p)) { hours = g; break; } }
+        d.mkdirs(); boolean got = false;
+        for (String[] un : new String[][]{{gi, "geoip.dat"}, {gs, "geosite.dat"}}) {
+            File f = new File(d, un[1]), t = new File(d, un[1] + ".new");
+            if (!force && f.exists() && System.currentTimeMillis() - f.lastModified() < hours * 3600_000L) continue;
+            try {
+                try (OutputStream o = new FileOutputStream(t)) { if (NcVpn.on) socksGet(un[0], GEO_MAX, o, 5); else directGet(un[0], GEO_MAX, o); }
+                if (t.length() < 1000 || t.length() > GEO_MAX) { t.delete(); return "база " + un[1] + ": неверный размер"; }
+                if (!t.renameTo(f)) { t.delete(); return "база " + un[1] + ": не удалось сохранить"; }
+                got = true;
+            } catch (Exception e) { t.delete(); return "база " + un[1] + ": " + e.getMessage(); }
+        }
+        if (got) note("базы списков обновлены");
+        return null;
+    }
+    static void directGet(String u, long max, OutputStream o) throws Exception {
+        HttpURLConnection q = (HttpURLConnection) new URL(u).openConnection(Proxy.NO_PROXY);
+        q.setConnectTimeout(20000); q.setReadTimeout(60000); q.setRequestProperty("User-Agent", "NiiiiiiConnect/" + VER);
+        if (q.getResponseCode() != 200) throw new Exception("ответ " + q.getResponseCode());
+        try (InputStream in = q.getInputStream()) { copy(in, o, max); }
+    }
+    static void copy(InputStream in, OutputStream o, long max) throws Exception {
+        byte[] b = new byte[65536]; int n; long all = 0;
+        while ((n = in.read(b)) > 0) { all += n; if (all > max) throw new Exception("неверный размер"); o.write(b, 0, n); }
+    }
+    /** GET по https через SOCKS ядра с паролем (как viaSocks), с переадресациями; тело — Content-Length, chunked или до закрытия */
+    static void socksGet(String u, long max, OutputStream o, int hops) throws Exception {
+        URL url = new URL(u); if (!"https".equals(url.getProtocol())) throw new Exception("только https");
+        String host = url.getHost(); int port = url.getPort() > 0 ? url.getPort() : 443; String path = url.getFile().isEmpty() ? "/" : url.getFile();
+        try (Socket s = socks(host, port, 20000)) {
+            s.setSoTimeout(60000);
+            try (SSLSocket ss = tls(s, host, port)) {
+                ss.getOutputStream().write(("GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: NiiiiiiConnect/" + VER + "\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                InputStream in = new java.io.BufferedInputStream(ss.getInputStream());
+                String st = line(in); Matcher m = Pattern.compile("^HTTP/1\\.[01] ([0-9]{3})").matcher(st); if (!m.find()) throw new Exception("ответ не HTTP");
+                int code = Integer.parseInt(m.group(1)); Map<String, String> h = new HashMap<>();
+                for (String l; !(l = line(in)).isEmpty(); ) { int c = l.indexOf(':'); if (c > 0) h.put(l.substring(0, c).trim().toLowerCase(java.util.Locale.ROOT), l.substring(c + 1).trim()); }
+                if (code >= 300 && code < 400 && h.containsKey("location")) { if (hops <= 0) throw new Exception("много переадресаций"); socksGet(new URL(url, h.get("location")).toString(), max, o, hops - 1); return; }
+                if (code != 200) throw new Exception("ответ " + code);
+                if ("chunked".equalsIgnoreCase(h.get("transfer-encoding"))) {
+                    long all = 0;
+                    while (true) {
+                        String z = line(in); int sc = z.indexOf(';'); long n = Long.parseLong((sc >= 0 ? z.substring(0, sc) : z).trim(), 16); if (n == 0) break;
+                        all += n; if (all > max) throw new Exception("неверный размер");
+                        byte[] b = new byte[(int) Math.min(65536, n)]; for (long left = n; left > 0; ) { int k = in.read(b, 0, (int) Math.min(b.length, left)); if (k < 0) throw new Exception("обрыв"); o.write(b, 0, k); left -= k; }
+                        line(in);
+                    }
+                } else if (h.containsKey("content-length")) {
+                    long n = Long.parseLong(h.get("content-length")); if (n > max) throw new Exception("неверный размер");
+                    byte[] b = new byte[65536]; for (long left = n; left > 0; ) { int k = in.read(b, 0, (int) Math.min(b.length, left)); if (k < 0) throw new Exception("обрыв"); o.write(b, 0, k); left -= k; }
+                } else copy(in, o, max);
+            }
+        }
+    }
+    static String line(InputStream in) throws Exception {
+        ByteArrayOutputStream b = new ByteArrayOutputStream(); int c;
+        while ((c = in.read()) >= 0 && c != '\n') { if (b.size() > 16384) throw new Exception("длинная строка"); b.write(c); }
+        if (c < 0 && b.size() == 0) throw new Exception("обрыв");
+        String s = new String(b.toByteArray(), StandardCharsets.ISO_8859_1); return s.endsWith("\r") ? s.substring(0, s.length() - 1) : s;
     }
     static String tag(JSONArray outs, String proto, String def) {
         for (int i = 0; i < outs.length(); i++) { JSONObject o = outs.optJSONObject(i); if (o != null && proto.equals(o.optString("protocol"))) return o.optString("tag", def).isEmpty() ? def : o.optString("tag", def); }
@@ -523,6 +685,12 @@ public final class Core {
     // ---------- пинг и проверка ----------
     /** 13.12 (владелец: «должен брать пинг текущего сервера»): все входы сервера из JSON (у Niiiiii VPS — МСК и НСК); пинг сервера — лучший из них */
     static List<String> ends(JSONObject s) { return ends(s, false); }
+    /** только адреса входов (без порта, IPv6 без скобок) — для правила «входы напрямую» и вырезания из журнала */
+    static List<String> endHosts(JSONObject s) {
+        List<String> r = new ArrayList<>();
+        for (String e : ends(s)) { int q = e.lastIndexOf(':'); String h = q > 0 ? e.substring(0, q) : e; if (!h.isEmpty() && !r.contains(h)) r.add(h); }
+        return r;
+    }
     // 13.12: пинг (tcp) — без входов Hysteria/WireGuard/TUIC и kcp/quic: они на UDP, а TCP-стук на их порт (8443) защита входа (vpn_guard «many ports») считает сканированием и банит адрес на час
     static List<String> ends(JSONObject s, boolean tcp) {
         List<String> r = new ArrayList<>(); JSONObject j = s.optJSONObject("json"); JSONArray ob = j == null ? null : j.optJSONArray("outbounds");
@@ -560,14 +728,14 @@ public final class Core {
      *  поднимает временное ядро без входов (конфиг «Весь трафик»); приложение само идёт мимо VPN, так что меряется настоящая сеть */
     static boolean env;
     public void delayAll() {
-        synchronized (Core.class) { if (!env) { try { libv2ray.Libv2ray.initCoreEnv(dir.getAbsolutePath(), ""); } catch (Throwable ignored) { } env = true; } }
+        synchronized (Core.class) { if (!env || !NcVpn.on) { try { libv2ray.Libv2ray.initCoreEnv(assetDir(null), ""); } catch (Throwable ignored) { } env = true; } }   // 1.2.0: базы профиля
         final java.util.concurrent.Semaphore gate = new java.util.concurrent.Semaphore(4); List<Thread> th = new ArrayList<>();
         for (int i = 0; i < srvs.length(); i++) {
             final JSONObject s = srvs.optJSONObject(i); if (s == null) continue; final String k = key(s);
             Thread t = new Thread(() -> {
                 try { gate.acquire(); } catch (InterruptedException e) { return; }
                 try {
-                    JSONObject c = build(s, "global"); c.remove("inbounds"); c.remove("api"); c.remove("stats"); c.remove("policy");
+                    JSONObject c = build(s, ALL);      // как эталон: профиль «Весь трафик» c.remove("inbounds"); c.remove("api"); c.remove("stats"); c.remove("policy");
                     c.put("log", new JSONObject().put("loglevel", "none"));
                     JSONObject rt = c.optJSONObject("routing"); JSONArray rr = rt != null ? rt.optJSONArray("rules") : null, keep = new JSONArray();
                     for (int j = 0; rr != null && j < rr.length(); j++) if (!rr.getJSONObject(j).has("inboundTag")) keep.put(rr.getJSONObject(j));
@@ -630,22 +798,34 @@ public final class Core {
     }
     static String loc(String t) { Matcher m = Pattern.compile("loc=(\\w+)").matcher(t); return m.find() ? m.group(1) : "?"; }
     /** SOCKS5 с логином и паролем (в Java нет надёжного способа передать пароль SOCKS), потом TLS с проверкой имени */
-    static String viaSocks(String host) throws Exception {
-        try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress("127.0.0.1", SOCKS), 5000); s.setSoTimeout(10000);
+    /** соединение через SOCKS ядра (логин и пароль) до host:port */
+    static Socket socks(String host, int port, int timeout) throws Exception {
+        Socket s = new Socket();
+        try {
+            s.connect(new InetSocketAddress("127.0.0.1", SOCKS), 5000); s.setSoTimeout(timeout);
             OutputStream o = s.getOutputStream(); DataInputStream i = new DataInputStream(s.getInputStream()); byte[] r = new byte[2];
             o.write(new byte[]{5, 1, 2}); i.readFully(r); if (r[0] != 5 || r[1] != 2) throw new Exception("SOCKS: нет входа по паролю");
             byte[] u = SU.getBytes(StandardCharsets.UTF_8), p = SP.getBytes(StandardCharsets.UTF_8), h = host.getBytes(StandardCharsets.UTF_8);
             ByteArrayOutputStream b = new ByteArrayOutputStream();
             b.write(1); b.write(u.length); b.write(u); b.write(p.length); b.write(p); o.write(b.toByteArray());
             i.readFully(r); if (r[1] != 0) throw new Exception("SOCKS: пароль не принят");
-            b.reset(); b.write(new byte[]{5, 1, 0, 3}); b.write(h.length); b.write(h); b.write(443 >> 8); b.write(443 & 255); o.write(b.toByteArray());
+            b.reset(); b.write(new byte[]{5, 1, 0, 3}); b.write(h.length); b.write(h); b.write(port >> 8); b.write(port & 255); o.write(b.toByteArray());
             byte[] rep = new byte[4]; i.readFully(rep); if (rep[1] != 0) throw new Exception("SOCKS: сервер не ответил (" + rep[1] + ")");
             i.readFully(new byte[(rep[3] == 1 ? 4 : rep[3] == 4 ? 16 : i.readUnsignedByte()) + 2]);
-            try (SSLSocket ss = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(s, host, 443, true)) {
-                SSLParameters sp = ss.getSSLParameters(); sp.setEndpointIdentificationAlgorithm("HTTPS"); ss.setSSLParameters(sp);
-                ss.startHandshake();
-                if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ss.getSession())) throw new Exception("TLS: чужой сертификат");
+            return s;
+        } catch (Exception e) { try { s.close(); } catch (Exception ignored) { } throw e; }
+    }
+    /** TLS поверх сокета с проверкой имени */
+    static SSLSocket tls(Socket s, String host, int port) throws Exception {
+        SSLSocket ss = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(s, host, port, true);
+        SSLParameters sp = ss.getSSLParameters(); sp.setEndpointIdentificationAlgorithm("HTTPS"); ss.setSSLParameters(sp);
+        ss.startHandshake();
+        if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ss.getSession())) { ss.close(); throw new Exception("TLS: чужой сертификат"); }
+        return ss;
+    }
+    static String viaSocks(String host) throws Exception {
+        try (Socket s = socks(host, 443, 10000)) {
+            try (SSLSocket ss = tls(s, host, 443)) {
                 ss.getOutputStream().write(("GET /cdn-cgi/trace HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: NiiiiiiConnect/" + VER + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
                 String t = new String(readAll(ss.getInputStream()), StandardCharsets.UTF_8);
                 if (!t.startsWith("HTTP/1.1 200") && !t.startsWith("HTTP/1.0 200")) throw new Exception("ответ не 200");

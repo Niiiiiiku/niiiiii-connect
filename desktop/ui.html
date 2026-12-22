@@ -50,7 +50,7 @@ h1{font-size:18px;font-weight:600;margin:0;flex:1;white-space:nowrap;overflow:hi
 .tabs{display:flex;background:#ffffff0a;border:1px solid #ffffff10;border-radius:12px;padding:4px;margin-bottom:12px;flex-shrink:0}.tabs button{flex:1;border:0;background:none;color:var(--mut);min-height:34px;padding:4px 6px;border-radius:9px;cursor:pointer}.tabs button.on{background:#ffffff1a;color:var(--fg)}
 .card{background:var(--card);border:1px solid #ffffff0d;border-radius:14px;padding:16px 18px;margin-bottom:10px}.card h3{margin:0 0 4px;font-size:15px;font-weight:600}.m{color:var(--mut);font-size:13px;margin:4px 0 0}
 .seg3{display:flex;flex-wrap:wrap;background:#ffffff0a;border:1px solid #ffffff10;border-radius:11px;padding:4px;margin:10px 0 6px}.seg3 button{flex:1 1 auto;min-width:0;border:0;background:none;color:var(--mut);min-height:34px;border-radius:8px;cursor:pointer;padding:4px 8px;font-size:13.5px;white-space:nowrap}.seg3 button.on{background:#ffffff1f;color:var(--fg)}
-textarea,input[type=search]{width:100%;background:#ffffff0a;border:1px solid #ffffff22;border-radius:11px;color:var(--fg);padding:10px 12px;font:inherit;outline:none;-webkit-appearance:none}textarea:focus,input:focus{border-color:#a796ff99}
+textarea,input[type=search],input[type=text]{width:100%;background:#ffffff0a;border:1px solid #ffffff22;border-radius:11px;color:var(--fg);padding:10px 12px;font:inherit;outline:none;-webkit-appearance:none}textarea:focus,input:focus{border-color:#a796ff99}
 textarea{min-height:150px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:13px}
 .row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}.card .row:first-child{border-top:0;padding-top:2px}.row>div{flex:1;min-width:0}.row small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}
 .tg{width:44px;height:24px;border-radius:12px;background:#ffffff26;position:relative;cursor:pointer;flex-shrink:0;border:0;transition:.2s}.tg:after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}
@@ -78,7 +78,6 @@ body{font-size:16px}
  .srv{min-height:66px;margin-bottom:10px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.srv b,.srv small,.sub{white-space:normal}.srv small,.grp,.banner,.m,.seg3 button,textarea,.cnt{font-size:14.5px}
  .banner .pt,.row small,.menu button small,.grp.mg small{font-size:13.5px}.chip .x2 small{font-size:13px}h1{font-size:20px}.card h3{font-size:17px}.status{font-size:25px}pre{font-size:13px}
  .tg{width:54px;height:32px;border-radius:16px}.tg:after{left:4px;top:4px;width:24px;height:24px}.tg.on:after{left:26px}.tg:before{content:"";position:absolute;left:-8px;right:-8px;top:-10px;bottom:-10px}
-@media (max-width:480px){#segMode{flex-direction:column}}
 </style>
 <style>
 @media (max-width:360px){.flag{width:36px;height:24px}.srv{gap:12px}h1{font-size:18px}.chip{font-size:14.5px}}
@@ -86,7 +85,7 @@ body{font-size:16px}
 /* низкий экран: прокручивается вся страница, кнопки внизу остаются на месте */
 @media (max-width:599px) and (max-height:660px){#pMain.on{display:block;overflow:auto}#quick{overflow:visible}.bottom{position:sticky;bottom:0;margin-top:0;padding-top:8px;background:var(--bg)}}
 /* телефон боком, планшет, широкое окно: слева подключение, справа серверы */
-@media (min-width:600px) and (max-height:560px),(min-width:900px){.app{max-width:1120px}
+@media (min-width:600px) and (max-height:560px),(min-width:840px){.app{max-width:1120px}
  #pMain.on{display:grid;grid-template:"plan plan" auto "updb updb" auto "hero sec" auto "hero quick" minmax(0,1fr) "bottom quick" auto/minmax(250px,5fr) minmax(0,7fr);column-gap:24px}
  #plan{grid-area:plan}#updb{grid-area:updb}.hero{grid-area:hero;overflow:auto;justify-content:center;justify-content:safe center;min-height:0}.sec{grid-area:sec;margin-top:0}#quick{grid-area:quick}.bottom{grid-area:bottom}
  #pSet .scroll,#pRoutes .scroll,#pAll .scroll{max-width:760px;width:100%;margin-left:auto;margin-right:auto}.tabs{width:100%;max-width:760px;margin-left:auto;margin-right:auto}}
@@ -94,6 +93,26 @@ body{font-size:16px}
 @media (min-width:900px) and (min-height:561px){.power{--pw:190px}.power svg.pi{width:56px;height:56px}}
 /* 21.12: WebView старше 84 (телефоны без Google Play) не знает gap у flex — те же промежутки отступами */
 .nogap header>*+*,.nogap .srv>*+*,.nogap .row>*+*,.nogap .banner>*+*{margin-left:12px}.nogap .bottom>*+*{margin-left:8px}.nogap .acts>*{margin:0 8px 8px 0}.nogap .sp>span{margin:0 8px}.nogap .chip>.flag,.nogap .chip>svg,.nogap .x2 .flag{margin-right:8px}
+/* 22.12, 1.2.0: профили маршрутов, редактор, журнал; нажимаемое — от 48 px, длинное переносится */
+.pf{display:flex;align-items:center;gap:14px;background:var(--card);border:1.5px solid transparent;border-radius:12px;padding:10px 16px;margin-bottom:8px;min-height:56px;cursor:pointer}.pf:hover{background:var(--card2)}.pf.sel{border-color:var(--selb);background:var(--sel)}
+.pf>div{flex:1;min-width:0}.pf b{display:block;font-weight:600;overflow-wrap:anywhere}.pf small{display:block;color:var(--mut);font-size:13px;overflow-wrap:anywhere}
+.rd{width:22px;height:22px;border-radius:50%;border:2px solid #ffffff44;flex-shrink:0;position:relative}.pf.sel .rd{border-color:var(--selb)}.pf.sel .rd:after{content:"";position:absolute;left:4px;top:4px;right:4px;bottom:4px;border-radius:50%;background:var(--grad)}
+.adv-h{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;background:none;border:0;padding:0;cursor:pointer;font-weight:600;font-size:15px;text-align:left}.adv-h i{font-style:normal;color:var(--acc);font-size:20px;transition:transform .2s}.adv-h.open i{transform:rotate(90deg)}
+.sh{margin:18px 0 2px;font-size:14px;font-weight:600;color:var(--acc)}
+.fl{display:block;margin:8px 0 0;color:var(--mut);font-size:13px}.fl>input,.fl>textarea{display:block;margin-top:4px;color:var(--fg)}.ed textarea{min-height:84px}
+.orow{display:flex;align-items:center;gap:6px;min-height:48px;border-top:1px solid var(--line)}.orow>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.sumv{margin:10px 0 0;padding:10px 12px;border-radius:11px;background:#ffffff0a;font-size:13px;overflow-wrap:anywhere}.sumv p{margin:0 0 6px}.sumv p:last-child{margin:0}
+.dng{color:var(--bad)}.ib:disabled{opacity:.3;cursor:default}
+.lr{padding:8px 0;border-top:1px solid var(--line)}.lr:first-child{border-top:0}.lh{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12px;color:var(--mut)}
+.lm{font:12.5px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:#cfc9dc}
+.lv-e{color:var(--bad)}.lv-w{color:var(--warn)}.lv-i{color:var(--acc)}.lv-d{color:var(--mut)}
+.card{min-width:0}.btn.on{background:#ffffff26;border-color:#a796ff66}
+#pRoutes .btn,#pRoutes .pri,#stLog .btn,#stLog .pri,#pRoutes .seg3 button,#stLog .seg3 button,#pRoutes input[type=text],#pRoutes input[type=search],#stLog input[type=search]{min-height:48px}
+.tabs button{min-height:48px}#pRoutes .ib{width:48px;height:48px}#stLog .row{min-height:56px;cursor:pointer}
+.nogap .pf>*+*{margin-left:14px}.nogap .orow>*+*{margin-left:6px}
+@media (min-width:840px){#pRoutes .scroll{max-width:1040px}#rtSites .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:20px;align-items:start}
+/* 22.12: на широком окне каждая колонка прокручивается сама, левая (профили, списки) остаётся на виду */
+#rtSites{overflow:hidden}#rtSites .cols{height:100%;grid-template-rows:minmax(0,1fr)}#rtSites .colL,#rtSites .colR{min-height:0;max-height:100%;overflow:auto;margin:0 -6px;padding:0 6px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <div class="app">
@@ -125,13 +144,16 @@ body{font-size:16px}
  <!-- маршруты -->
  <section class="page" id="pRoutes">
   <div class="tabs" id="rtTabs"><button data-t="sites" class="on">Сайты</button><button data-t="apps">Программы</button></div>
-  <div class="scroll" id="rtSites">
-   <div class="card"><h3>Что идёт через сервер</h3><div class="seg3" id="segMode"><button data-v="sub">По подписке</button><button data-v="split">Заблокированное</button><button data-v="global">Весь трафик</button></div><p class="m" id="modeHint"></p></div>
-   <div class="card"><h3>Свои правила</h3><p class="m">Работают в любом режиме и важнее правил подписки. Выберите список и впишите адреса.</p><div class="seg3" id="segRule"><button data-v="proxy" class="on">Через сервер</button><button data-v="direct">Напрямую</button><button data-v="block">Блокировать</button></div>
-    <p class="m" id="ruleHint" style="margin:8px 2px 0"></p><p class="m" style="margin:4px 2px 8px;font-size:12px">example.com — сайт со всеми поддоменами · geosite:youtube — готовый список сайтов · 91.108.4.0/22 — IP-адреса. По одному в строке.</p>
-    <textarea id="rules" spellcheck="false" placeholder="example.com&#10;geosite:youtube&#10;geoip:telegram&#10;91.108.4.0/22"></textarea>
-    <div style="display:flex;align-items:center;gap:10px;margin-top:10px"><span class="cnt" id="rcnt"></span><button class="pri" onclick="saveRules()">Сохранить</button></div></div>
-  </div>
+  <div class="scroll" id="rtSites"><div class="cols">
+   <div class="colL">
+    <div class="card"><h3>Что идёт через сервер</h3><div id="pfs" role="radiogroup" aria-label="Профиль маршрутов" style="margin-top:10px"></div></div>
+    <div class="card"><h3>Свои правила</h3><p class="m">Работают в любом профиле и важнее его правил. Выберите список и впишите адреса.</p><div class="seg3" id="segRule"><button data-v="proxy" class="on">Через сервер</button><button data-v="direct">Напрямую</button><button data-v="block">Блокировать</button></div>
+     <p class="m" id="ruleHint" style="margin:8px 2px 0"></p><p class="m" style="margin:4px 2px 8px;font-size:12px">example.com — сайт со всеми поддоменами · geosite:youtube — готовый список сайтов · 91.108.4.0/22 — IP-адреса. По одному в строке.</p>
+     <textarea id="rules" spellcheck="false" placeholder="example.com&#10;geosite:youtube&#10;geoip:telegram&#10;91.108.4.0/22"></textarea>
+     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px"><span class="cnt" id="rcnt"></span><button class="pri" onclick="saveRules()">Сохранить</button></div></div>
+   </div>
+   <div class="colR"><div class="card"><button class="adv-h" id="advH" aria-expanded="false"><span>Расширенные</span><i>›</i></button><div id="adv" hidden></div></div></div>
+  </div></div>
   <div class="scroll" id="rtApps" hidden>
    <div class="card" id="kCard" hidden><h3>Через сервер</h3><p class="m">Эти программы в России работают только через сервер, поэтому их адреса всегда идут через него — в любом режиме. Выключите, если программе это не нужно.</p><div id="kapps" style="margin-top:6px"></div></div>
    <div class="card"><h3>Программы напрямую</h3><p class="m">Отмеченные программы идут мимо сервера, остальные — через сервер. Подойдёт для банков и игр. Изменения применяются сразу.</p>
@@ -153,13 +175,22 @@ body{font-size:16px}
    <div style="display:flex;justify-content:flex-end;margin:4px 0 10px" id="quitRow"><button class="btn" onclick="quit()">Выйти из программы</button></div>
   </div>
   <div class="scroll" id="stSubs" hidden><div id="subs"></div><div class="acts" style="margin:0 0 12px"><button class="btn" onclick="upd()">Обновить все</button><button class="btn" onclick="openAdd()">Добавить</button></div></div>
-  <div class="scroll" id="stLog" hidden><div class="card"><pre id="log">…</pre></div><div class="acts" style="margin:0 0 12px"><button class="btn" onclick="loadLog()">Обновить</button></div></div>
+  <div class="scroll" id="stLog" hidden>
+   <div class="card">
+    <div class="seg3" id="lvSeg" role="radiogroup" aria-label="Уровень"><button data-v="e">Ошибки</button><button data-v="w">Важное</button><button data-v="i" class="on">Всё</button><button data-v="d">Отладка</button></div>
+    <input type="search" id="lq" placeholder="Поиск в журнале" style="margin-top:8px" autocomplete="off">
+    <div class="row" id="rowLogv" style="margin-top:6px"><div>Подробно на час<small id="lvHint"></small></div><button class="tg" id="tgLogv" aria-label="Подробно на час"></button></div>
+    <div class="acts" style="margin-top:2px"><button class="btn" id="lgPause">Пауза</button><button class="btn" id="lgCopy">Скопировать</button><button class="btn" id="lgShare">Поделиться</button></div>
+   </div>
+   <div class="card" id="logList" style="padding-top:8px;padding-bottom:8px">…</div>
+  </div>
  </section>
 </div>
 <div class="sheet" id="add" onclick="if(event.target==this)closeAll()"><div class="pane"><h2>Добавить</h2>
  <p class="m" id="addHint" style="margin:0 0 10px"></p>
  <textarea id="addText" placeholder="https://… или vless://…" style="min-height:100px"></textarea>
  <div class="acts"><button class="pri" id="addBtn" onclick="add()">Добавить</button><button class="btn" onclick="paste()">Вставить из буфера</button><button class="btn" onclick="closeAll()">Отмена</button></div></div></div>
+<div class="sheet" id="txt" onclick="if(event.target==this)closeAll()"><div class="pane"><h2 id="txtH"></h2><p class="m" style="margin:0 0 10px">Само не скопировалось. Выделите текст и скопируйте его.</p><textarea id="txtT" readonly spellcheck="false" style="min-height:160px"></textarea><div class="acts"><button class="btn" onclick="closeAll()">Закрыть</button></div></div></div>
 <div class="sheet" id="updask" onclick="if(event.target==this)updNo()"><div class="pane"><h2 id="updAskH">Обновление</h2>
  <p class="m" id="updAskT" style="margin:0 0 4px"></p>
  <div class="acts"><button class="pri" id="updYes">Установить</button><button class="btn" onclick="updNo()">Не сейчас</button></div></div></div>
@@ -234,7 +265,7 @@ const IC={gear:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d=
 function head(){const h=$("hd");if(page=="pMain")h.innerHTML=logo()+'<h1>Niiiiii Connect</h1><button class="ib" title="Маршруты" onclick="go(\'pRoutes\')">'+IC.route+'</button><button class="ib" title="Настройки" onclick="go(\'pSet\')">'+IC.gear+"</button>";
  else h.innerHTML='<button class="ib" title="Назад" onclick="back()">'+IC.back+"</button><h1>"+TITLES[page]+"</h1>"+(page!="pSet"?'<button class="ib" title="Настройки" onclick="go(\'pSet\')">'+IC.gear+"</button>":"")}
 function go(p){page=p;document.querySelectorAll(".page").forEach(e=>e.classList.toggle("on",e.id==p));head();closeMenu();
- if(p=="pRoutes"){rulesDraft=null;drawRoutes()}if(p=="pSet")drawSet();if(p=="pAll"){$("q").value="";drawAll()}}
+ if(p=="pRoutes"){rulesDraft=null;drawRoutes()}if(p=="pSet"){drawSet();if(logOn)loadLog()}if(p=="pAll"){$("q").value="";drawAll()}}
 function back(){if(document.querySelector(".sheet.open")){closeAll();return true}if($("menu").classList.contains("open")){closeMenu();return true}if(page!="pMain"){go("pMain");return true}return false}
 window.NC_back=back;
 document.addEventListener("keydown",e=>{if(e.key=="Escape")back()});
@@ -258,7 +289,7 @@ function twin(x){const sb=S.subs.find(s=>s.id==x.sub)||{},p=split(x.name);if(!sb
 function lines(){return S.srvs.filter(x=>!twin(x)).map(line)}
 let migrating=false;
 async function migrate(){const x=S.srvs.find(y=>y.key==S.line),t=x&&twin(x);if(!t||migrating)return;migrating=true;
- const on=S.on;busy=on;await api("select",{key:t.key});if(S.set.mode!="global")await api("set",{mode:"global"});busy=false;migrating=false;draw();toast("Строгие копии убраны из списка: выбран «"+split(t.name).name+"» и режим «Весь трафик»")}
+ const on=S.on;busy=on;await api("select",{key:t.key});if(RT().cur!="all")await api("set",{route:{cur:"all",my:RT().my}});busy=false;migrating=false;draw();toast("Строгие копии убраны из списка: выбран «"+split(t.name).name+"» и режим «Весь трафик»")}
 function srvHtml(x,sel){return '<div class="srv'+(sel&&x.key==sel.key?" sel":"")+'" data-k="'+esc(x.key)+'">'+flag(x.code)+"<div><b>"+esc(x.name)+"</b><small>"+esc(x.hint)+'</small></div><span class="ms '+pingCls(x.ping,x)+'">'+pingTxt(x)+"</span></div>"}
 function selFirst(ls,sel){if(!sel)return ls;const g=ls.filter(x=>x.group==sel.group);return g.filter(x=>x.key==sel.key).concat(g.filter(x=>x.key!=sel.key),ls.filter(x=>x.group!=sel.group))}
 function listHtml(ls,sel,mg){ls=selFirst(ls,sel);let h="",g=null;for(const x of ls){if(x.group!==g){g=x.group;h+=mg?grpHtml(x):'<div class="grp">'+esc(g)+"</div>"}h+=srvHtml(x,sel)}return h}
@@ -317,7 +348,7 @@ function draw(){if(!S)return;migrate();plan();updB();updAsk();if(page=="pMain")h
  if(!L.length)Q.innerHTML='<div class="empty"><b>Добавьте первый сервер</b><p>Вставьте ссылку подписки или ссылки серверов vless, vmess, trojan, ss, hysteria2.</p><button class="pri" onclick="openAdd()">Добавить</button></div>';
  else{const g=sel?sel.group:L[0].group;Q.innerHTML=listHtml(L.filter(x=>x.group==g),sel);bind(Q)}
  if(page=="pAll")drawAll();
- const md={sub:"По подписке",split:"Заблокированное",global:"Весь трафик"}[S.set.mode]||"По подписке";
+ const md=pName(RT().cur);
  $("cMode").innerHTML='<svg viewBox="0 0 24 24"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/></svg>'+md;
  $("segTun").style.display=AND()?"none":"";$("segTun").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v==(S.set.tun?"1":"0")));
  $("cExit").innerHTML=checking?"Проверяю…":exitTxt?(exitSub?'<span class="x2"><span>'+(exitCode?flag(exitCode):"")+esc(exitTxt)+'</span><small>'+exitSub+'</small></span>':(exitCode?flag(exitCode):"")+esc(exitTxt)):"Проверить выход";
@@ -336,13 +367,12 @@ async function check(){if(checking)return;checking=true;const was=S.on;draw();co
   if(c.blocked=="none")exitSub="Заблокированное: нет ответа";
   else if(was&&c.rest&&c.rest!=c.loc){exitSub="Остальное: "+esc(c.rest!="?"?country(c.rest):"?")}}
  else{exitCode="";exitTxt=was?"Нет ответа":"Нет интернета"}draw()}
-function modeMenu(b){const m=$("menu"),c=S.set.mode||"sub";
- m.innerHTML=[["sub","По подписке","Как задано в подписке"],["split","Заблокированное","Через сервер только заблокированное"],["global","Весь трафик","Всё, кроме локальной сети"]].map(a=>'<button data-v="'+a[0]+'"'+(a[0]==c?' class="on"':"")+">"+a[1]+"<small>"+a[2]+"</small></button>").join("");
- m.classList.add("open");const r=b.getBoundingClientRect();m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8))+"px";m.style.top=Math.max(8,r.top-m.offsetHeight-8)+"px";
- m.querySelectorAll("button").forEach(x=>x.onclick=()=>{closeMenu();setMode(x.dataset.v)})}
+function modeMenu(b){const m=$("menu"),r=RT(),L=[["sub"],["blocked"],["all"]].map(a=>[a[0],BIN[a[0]][0],BIN[a[0]][1]]).concat(r.my.map(p=>[p.id,p.Name||"Профиль","Свой профиль"]));
+ m.innerHTML=L.map(a=>'<button data-v="'+esc(a[0])+'"'+(a[0]==r.cur?' class="on"':"")+">"+esc(a[1])+"<small>"+esc(a[2])+"</small></button>").join("");
+ m.classList.add("open");const q=b.getBoundingClientRect();m.style.left=Math.max(8,Math.min(q.left,innerWidth-m.offsetWidth-8))+"px";m.style.top=Math.max(8,q.top-m.offsetHeight-8)+"px";
+ m.querySelectorAll("button").forEach(x=>x.onclick=()=>{closeMenu();selRoute(x.dataset.v)})}
 function closeMenu(){$("menu").classList.remove("open")}
 document.addEventListener("click",e=>{if(!e.target.closest("#menu")&&!e.target.closest("#cMode")&&!e.target.closest("[data-sm]"))closeMenu()});
-async function setMode(v){if(v==S.set.mode)return;const on=S.on;busy=on;draw();const j=await api("set",{mode:v});busy=false;draw();if(on&&!j.err)check()}
 $("segTun").querySelectorAll("button").forEach(b=>b.onclick=async()=>{const v=b.dataset.v=="1";if(v==!!S.set.tun)return;const on=S.on;busy=on;draw();const j=await api("set",{tun:v});busy=false;draw();
  if(!j.err)toast(v?"TUN: весь трафик компьютера":"Прокси: браузеры и программы с прокси системы");if(on&&!j.err)check()});
 // скорость: раз в секунду, пока подключено
@@ -360,18 +390,90 @@ function drawAll(){if(!S)return;const q=$("q").value.trim().toLowerCase(),sel=cu
  const L=lines().filter(x=>!q||(x.name+" "+x.hint+" "+x.group+" "+country(x.code)).toLowerCase().includes(q)),A=$("all");
  A.innerHTML=L.length?listHtml(L,sel,1)+'<p class="m" style="margin:10px 4px 14px;font-size:12px">«⋯» у подписки — обновить, кабинет или удалить. '+(AND()?"Долгое":"Правая кнопка или долгое")+' нажатие на сервере — его меню.</p>':'<p class="m" style="margin:8px 4px">'+(S.srvs.length?"Ничего не найдено.":"Серверов пока нет.")+"</p>";bind(A);bindMg(A)}
 // ---------- маршруты ----------
-const MH={sub:"Рекомендуем. Российские сайты, банки и игры идут напрямую, остальное — через сервер. Списки задаёт подписка и обновляет сама.",split:"Через сервер — только сайты и сервисы, заблокированные в России. Всё остальное, и зарубежное тоже, — напрямую. Если нужный сайт не открывается, впишите его ниже в список «Через сервер».",global:"Всё через сервер, кроме домашней сети. Выбирайте, если сайт не открывается в других режимах. Российские сайты тоже пойдут через сервер, и некоторые банки могут не пустить."},RH={proxy:"Эти сайты всегда идут через сервер, в любом режиме.",direct:"Эти сайты всегда идут мимо сервера, в любом режиме. Например, банк или сайт, который не пускает из-за границы.",block:"Эти адреса не откроются совсем. Например, реклама."};     // 12.12: владелец — «по маршрутам непонятно»
-function drawRoutes(){if(!S)return;$("segMode").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v==(S.set.mode||"sub")));$("modeHint").textContent=MH[S.set.mode||"sub"];
- if(rulesDraft==null)rulesDraft=Object.assign({},S.set.rules||{});$("segRule").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v==ruleT));$("rules").value=rulesDraft[ruleT]||"";$("ruleHint").textContent=RH[ruleT];cnt();
- $("rtTabs").style.display=AND()?"":"none";if(!AND())tab("rt","sites")}
+// ---------- маршруты: профили (1.2.0) ----------
+const BIN={sub:["Как в подписке","Российское напрямую, остальное через сервер, как задано подпиской."],blocked:["Заблокированное","Через сервер только заблокированное, остальное напрямую."],all:["Весь трафик","Всё через сервер, кроме домашней сети."]};
+const RH={proxy:"Эти сайты всегда идут через сервер, в любом профиле.",direct:"Эти сайты всегда идут мимо сервера, в любом профиле. Например, банк или сайт, который не пускает из-за границы.",block:"Эти адреса не откроются совсем. Например, реклама."};
+const RT=()=>{const r=S.set&&S.set.route;return {cur:(r&&r.cur)||({split:"blocked",global:"all"}[S.set.mode]||"sub"),my:r&&Array.isArray(r.my)?r.my:[]}};
+const pName=id=>{if(BIN[id])return BIN[id][0];const p=RT().my.find(x=>x.id==id);return p?(p.Name||"Профиль"):BIN.sub[0]};
+const DEFSUB={GlobalProxy:"false",ProxySites:["geosite:ru-blocked"],ProxyIp:["geoip:ru-blocked"]};
+const LS=[["Direct","Напрямую"],["Proxy","Через сервер"],["Block","Блокировать"]],ORD={block:"Блокировать",direct:"Напрямую",proxy:"Через сервер"};
+const toTxt=a=>Array.isArray(a)?a.join("\n"):"",fromTxt=t=>String(t||"").split("\n").map(s=>s.trim()).filter(Boolean);
+function newId(my){const A="abcdefghijklmnopqrstuvwxyz0123456789";let id;do{id="";for(let i=0;i<8;i++)id+=A[Math.floor(Math.random()*36)]}while(my.some(x=>x.id==id));return id}
+function uniqName(my,b){const has=n=>my.some(x=>x.Name==n);if(!has(b))return b;let i=2;while(has(b+" "+i))i++;return b+" "+i}
+function baseOf(id){const sr=S.subroute&&typeof S.subroute=="object"?S.subroute:DEFSUB;const p=JSON.parse(JSON.stringify(id=="all"?{GlobalProxy:"true"}:sr));if(id=="blocked")p.GlobalProxy="false";return p}
+const ordOf=p=>{const o=String(p.RouteOrder||"").toLowerCase().split("-");return o.length==3&&["block","direct","proxy"].every(k=>o.includes(k))?o:["block","proxy","direct"]};
+function dnsTxt(p,w){const d=p[w+"DNSDomain"],ip=p[w+"DNSIP"],ty=String(p[w+"DNSType"]||"").toUpperCase();return ty=="DOH"?(d||""):ty=="DOU"?(ip||""):(ip||d||"")}
+let advOpen=false,ED=null,impTxt="";
+function edMake(p){const t={Name:p.Name||"",gp:String(p.GlobalProxy||"false").toLowerCase()=="true"?"true":"false",ord:ordOf(p),rem:dnsTxt(p,"Remote"),loc:dnsTxt(p,"Domestic"),gi:p.Geoipurl||"",gs:p.Geositeurl||""};
+ for(const [k] of LS){t[k+"Sites"]=toTxt(p[k+"Sites"]);t[k+"Ip"]=toTxt(p[k+"Ip"])}
+ return {id:p.id,p:p,t:t,t0:JSON.parse(JSON.stringify(t))}}
+const edDirty=()=>!!ED&&JSON.stringify(ED.t)!=JSON.stringify(ED.t0);
+function setDns(q,w,v,v0){v=v.trim();if(v==v0.trim())return;for(const s of ["Type","Domain","IP"])delete q[w+"DNS"+s];if(!v)return;
+ if(/^https:\/\//i.test(v)){q[w+"DNSType"]="DoH";q[w+"DNSDomain"]=v}else{q[w+"DNSType"]="DoU";q[w+"DNSIP"]=v}}
+function edBuild(){const q=JSON.parse(JSON.stringify(ED.p)),t=ED.t;q.Name=t.Name.trim().slice(0,40)||"Мой профиль";q.GlobalProxy=t.gp;
+ const o=t.ord.join("-");if(ED.p.RouteOrder!==undefined||o!="block-proxy-direct")q.RouteOrder=o;
+ for(const [k] of LS)for(const s of ["Sites","Ip"]){const v=fromTxt(t[k+s]);if(v.length||q[k+s]!==undefined)q[k+s]=v}
+ setDns(q,"Remote",t.rem,ED.t0.rem);setDns(q,"Domestic",t.loc,ED.t0.loc);
+ for(const [f,k] of [["gi","Geoipurl"],["gs","Geositeurl"]]){const v=t[f].trim();if(v)q[k]=v;else delete q[k]}
+ q.id=ED.id;return q}
+function drawRoutes(){if(!S)return;drawProfiles();drawRules();drawAdv();$("rtTabs").style.display=AND()?"":"none";if(!AND())tab("rt","sites")}
+function drawProfiles(){const r=RT(),n=p=>["Direct","Proxy","Block"].reduce((a,k)=>a+(p[k+"Sites"]||[]).length+(p[k+"Ip"]||[]).length,0);
+ const one=(id,name,hint)=>'<div class="pf'+(id==r.cur?" sel":"")+'" data-id="'+esc(id)+'" role="radio" aria-checked="'+(id==r.cur)+'" tabindex="0"><span class="rd"></span><div><b>'+esc(name)+"</b><small>"+esc(hint)+"</small></div></div>";
+ $("pfs").innerHTML=["sub","blocked","all"].map(id=>one(id,BIN[id][0],BIN[id][1])).join("")+r.my.map(p=>one(p.id,p.Name||"Профиль","Свой профиль · правил: "+n(p))).join("")}
+function drawRules(){if(rulesDraft==null)rulesDraft=Object.assign({},S.set.rules||{});$("segRule").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v==ruleT));$("rules").value=rulesDraft[ruleT]||"";$("ruleHint").textContent=RH[ruleT];cnt()}
 function cnt(){const n=k=>(rulesDraft[k]||"").split("\n").map(s=>s.trim()).filter(s=>s&&!s.startsWith("#")).length;$("rcnt").textContent="Через сервер: "+n("proxy")+" · напрямую: "+n("direct")+" · блокировать: "+n("block")}
 $("rules").oninput=()=>{rulesDraft[ruleT]=$("rules").value;cnt()};
-$("segRule").querySelectorAll("button").forEach(b=>b.onclick=()=>{ruleT=b.dataset.v;drawRoutes()});
-$("segMode").querySelectorAll("button").forEach(b=>b.onclick=async()=>{await setMode(b.dataset.v);drawRoutes()});
+$("segRule").querySelectorAll("button").forEach(b=>b.onclick=()=>{ruleT=b.dataset.v;drawRules()});
+async function selRoute(id){const r=RT();if(id==r.cur)return;const on=S.on;busy=on;draw();const j=await api("set",{route:{cur:id,my:r.my}});busy=false;ED=null;draw();if(page=="pRoutes")drawRoutes();if(on&&!j.err)check()}
+function pfPick(e){const c=e.target.closest(".pf");if(c&&(e.type=="click"||e.key=="Enter"||e.key==" ")){e.preventDefault();selRoute(c.dataset.id)}}
+$("pfs").onclick=pfPick;$("pfs").onkeydown=pfPick;
 async function saveRules(){const on=S.on;busy=on;draw();const j=await api("set",{rules:rulesDraft});busy=false;draw();rulesDraft=null;drawRoutes();if(!j.err)toast(on?"Сохранено, подключение обновлено":"Сохранено")}
+// ---------- «Расширенные» ----------
+function lst(a){a=a||[];return a.slice(0,6).join(", ")+(a.length>6?" … ещё "+(a.length-6):"")}
+function sumHtml(p){let h="";for(const [k,n] of LS){const a=p[k+"Sites"]||[],b=p[k+"Ip"]||[];if(a.length||b.length)h+="<p><b>"+n+"</b>"+(a.length?"<br>Сайты: "+esc(lst(a)):"")+(b.length?"<br>IP: "+esc(lst(b)):"")+"</p>"}
+ return '<div class="sumv">'+(h||"<p>Списков нет.</p>")+"<p><b>Остальное</b><br>"+(String(p.GlobalProxy||"false").toLowerCase()=="true"?"Через сервер":"Напрямую")+"</p></div>"}
+function geoLine(){const g=S.geo||{};return g.t?"Базы обновлены "+new Date(g.t).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}):"Базы: встроенные"}
+function drawAdv(){$("advH").classList.toggle("open",advOpen);$("advH").setAttribute("aria-expanded",advOpen);$("adv").hidden=!advOpen;if(!advOpen)return;
+ const r=RT(),p=r.my.find(x=>x.id==r.cur);let h="";
+ if(!p){ED=null;h='<p class="m">Это встроенный профиль, его правила менять нельзя.</p>'+sumHtml(baseOf(r.cur))+'<p class="m">«Изменить» создаст свой профиль на его основе.</p><div class="acts"><button class="pri" data-a="edit">Изменить</button></div>'}
+ else{if(!ED||ED.id!=p.id)ED=edMake(p);const t=ED.t,ta=(f,l,ph)=>'<label class="fl">'+l+'<textarea data-f="'+f+'" spellcheck="false" placeholder="'+ph+'">'+esc(t[f])+"</textarea></label>";
+  h='<div class="ed"><label class="fl">Название<input type="text" data-f="Name" maxlength="40" value="'+esc(t.Name)+'"></label>';
+  for(const [k,n] of LS)h+='<div class="sh">'+n+"</div>"+ta(k+"Sites","Сайты","example.com&#10;geosite:youtube")+ta(k+"Ip","IP","91.108.4.0/22&#10;geoip:telegram");
+  h+='<div class="sh">Остальное</div><div class="seg3"><button data-a="gp" data-v="true" class="'+(t.gp=="true"?"on":"")+'">Через сервер</button><button data-a="gp" data-v="false" class="'+(t.gp=="false"?"on":"")+'">Напрямую</button></div>';
+  h+='<div class="sh">DNS</div><label class="fl">DNS через сервер<input type="text" data-f="rem" value="'+esc(t.rem)+'" placeholder="https://1.1.1.1/dns-query" autocapitalize="off" spellcheck="false"></label><label class="fl">Местный DNS, для российских сайтов<input type="text" data-f="loc" value="'+esc(t.loc)+'" placeholder="77.88.8.8" autocapitalize="off" spellcheck="false"></label>';
+  h+='<div class="sh">Порядок списков</div><p class="m">Что выше, то важнее.</p>'+t.ord.map((k,i)=>'<div class="orow"><span>'+(i+1)+". "+ORD[k]+'</span><button class="ib" title="Выше" data-a="mv" data-i="'+i+'" data-d="-1"'+(i?"":" disabled")+'><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button class="ib" title="Ниже" data-a="mv" data-i="'+i+'" data-d="1"'+(i<2?"":" disabled")+'><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button></div>').join("");
+  h+='<div class="sh">Базы списков</div><label class="fl">Адрес geoip<input type="text" data-f="gi" value="'+esc(t.gi)+'" placeholder="https://…/geoip.dat" autocapitalize="off" spellcheck="false"></label><label class="fl">Адрес geosite<input type="text" data-f="gs" value="'+esc(t.gs)+'" placeholder="https://…/geosite.dat" autocapitalize="off" spellcheck="false"></label>';
+  h+='<div class="row" style="padding-bottom:0"><div>'+geoLine()+'</div><button class="btn" data-a="geo">Обновить сейчас</button></div>';
+  h+='<div class="acts"><button class="pri" data-a="save">Сохранить</button><button class="btn" data-a="copy">Скопировать ссылку</button><button class="btn dng" data-a="del">Удалить</button></div></div>'}
+ h+='<div class="sh" style="margin-top:22px">Импорт</div><p class="m">Вставьте ссылку incy://routing/…, happ://… или JSON профиля.</p><textarea id="impT" spellcheck="false" style="min-height:96px;margin-top:8px" placeholder="incy://routing/add/…">'+esc(impTxt)+'</textarea><div class="acts"><button class="pri" data-a="imp">Импортировать</button><button class="btn" data-a="impP">Вставить из буфера</button></div>';
+ $("adv").innerHTML=h}
+$("advH").onclick=()=>{advOpen=!advOpen;drawAdv()};
+$("adv").oninput=e=>{const f=e.target.dataset.f;if(f&&ED)ED.t[f]=e.target.value;if(e.target.id=="impT")impTxt=e.target.value};
+$("adv").onclick=async e=>{const b=e.target.closest("[data-a]");if(!b||b.disabled)return;const a=b.dataset.a;
+ if(a=="gp"){ED.t.gp=b.dataset.v;drawAdv()}
+ else if(a=="mv"){const i=+b.dataset.i,d=+b.dataset.d,o=ED.t.ord;[o[i],o[i+d]]=[o[i+d],o[i]];drawAdv()}
+ else if(a=="edit")edNew();else if(a=="save")edSave();else if(a=="copy")edCopy();else if(a=="del")edDel();else if(a=="geo")edGeo();
+ else if(a=="imp")impGo();else if(a=="impP"){const t=await clipGet();if(t){impTxt=t.trim();drawAdv()}else toast("В буфере нет текста",true)}};
+async function routeSet(cur,my,ok){const on=S.on;busy=on;draw();const j=await api("set",{route:{cur,my}});busy=false;draw();if(!j.err){ED=null;if(ok)ok();drawRoutes();if(on)check()}else if(page=="pRoutes")drawAdv();return j}
+async function edNew(){const r=RT(),b=baseOf(r.cur);b.id=newId(r.my);b.Name=uniqName(r.my,"Мой профиль");await routeSet(b.id,r.my.concat([b]),()=>{advOpen=true;toast("Создан профиль «"+b.Name+"»")})}
+async function edSave(){const q=edBuild();for(const k of ["Geoipurl","Geositeurl"])if(q[k]&&!/^https:\/\//i.test(q[k])){toast("Адрес баз должен начинаться с https://",true);return}
+ const r=RT();await routeSet(r.cur,r.my.map(x=>x.id==q.id?q:x),()=>toast(S.on?"Сохранено, подключение обновлено":"Сохранено"))}
+async function edDel(){const r=RT(),p=r.my.find(x=>x.id==r.cur);if(!p||!await ask("Удалить профиль «"+(p.Name||"")+"»?","Удалить"))return;await routeSet("sub",r.my.filter(x=>x.id!=p.id),()=>toast("Профиль удалён"))}
+async function edCopy(){if(edDirty()){toast("Сначала сохраните изменения",true);return}const j=await api("rexport",{id:ED.id});if(j.err||!j.link)return;if(await copyText(j.link))toast("Ссылка скопирована");else showText("Ссылка на профиль",j.link)}
+async function edGeo(){if(edDirty()){toast("Сначала сохраните изменения",true);return}toast("Скачиваю базы…");const j=await api("geo");draw();if(!j.err){toast("Базы обновлены");drawRoutes()}}
+async function impGo(){const t=impTxt.trim();if(!t){toast("Вставьте ссылку или JSON",true);return}const j=await api("rimport",{text:t});if(j.err||!j.profile)return;
+ const r=RT(),p=j.profile,ex=r.my.find(x=>x.Name==p.Name);let my=r.my.slice(),id;
+ if(ex){if(!await ask("Профиль «"+p.Name+"» уже есть. Заменить?","Заменить"))return;id=ex.id;my=my.map(x=>x.id==id?Object.assign({},p,{id}):x)}else{id=newId(r.my);my.push(Object.assign({},p,{id}))}
+ await routeSet(id,my,()=>{impTxt="";advOpen=true;toast(ex?"Профиль заменён":"Профиль добавлен")})}
+// буфер обмена: на Android чтение — вызов clip, запись — браузерная, запасной путь — вызов clipset, если он есть в мосте
+async function clipGet(){let t="";try{if(window.NC)t=(await call("clip")).clip||"";else t=await navigator.clipboard.readText()}catch(e){}return t||""}
+async function copyText(t){try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(t);return true}}catch(e){}
+ try{const a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.cssText="position:fixed;left:-9999px;top:0;opacity:0";document.body.appendChild(a);a.select();const ok=document.execCommand("copy");a.remove();if(ok)return true}catch(e){}
+ if(window.NC){try{const j=await call("clipset",{text:t});if(j&&!j.err&&j.ok===true)return true}catch(e){}}return false}
+function showText(h,t){closeAll();$("txtH").textContent=h;$("txtT").value=t;$("txt").classList.add("open");setTimeout(()=>{$("txtT").focus();$("txtT").select()},50)}
 function tab(g,t){const tabs=$(g=="rt"?"rtTabs":"setTabs");tabs.querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.t==t));
  if(g=="rt"){$("rtSites").hidden=t!="sites";$("rtApps").hidden=t!="apps";if(t=="apps")loadApps()}
- else{$("stMain").hidden=t!="main";$("stSubs").hidden=t!="subs";$("stLog").hidden=t!="log";if(t=="log")loadLog()}}
+ else{$("stMain").hidden=t!="main";$("stSubs").hidden=t!="subs";$("stLog").hidden=t!="log";logOn=t=="log";if(logOn)loadLog()}}
 $("rtTabs").querySelectorAll("button").forEach(b=>b.onclick=()=>tab("rt",b.dataset.t));
 $("setTabs").querySelectorAll("button").forEach(b=>b.onclick=()=>tab("set",b.dataset.t));
 let KNOWN=new Set();
@@ -390,7 +492,7 @@ function drawSet(){if(!S)return;$("tgAuto").classList.toggle("on",!!S.set.auto);
  $("rowPorts").style.display=AND()?"none":"";$("ports").textContent="SOCKS5 127.0.0.1:"+S.set.socks+" · HTTP 127.0.0.1:"+S.set.http;
  $("how").textContent=AND()?"Программа включает подключение Android: трафик телефона идёт через ядро Xray, а оно по правилам отправляет сайты через сервер или напрямую. Отмеченные в «Маршруты» → «Программы напрямую» идут мимо сервера.":
   "«Прокси» включает прокси системы: браузеры и программы, которые берут эти настройки, идут через сервер. «TUN» заворачивает весь трафик компьютера, для него нужен пароль администратора. При выходе прежние настройки возвращаются.";
- $("ver").textContent="Версия "+S.ver+" · "+S.os;$("quitRow").style.display=AND()?"none":"";
+ logvHdr();$("ver").textContent="Версия "+S.ver+" · "+S.os;$("quitRow").style.display=AND()?"none":"";
  $("subs").innerHTML=S.subs.map(s=>{const t=[];if(s.total>0)t.push("трафик "+gb((s.upload||0)+(s.download||0))+" из "+gb(s.total)+" ГБ");if(s.expire>0)t.push("до "+new Date(s.expire*1000-1000).toLocaleDateString("ru-RU"));
   return '<div class="card subc"><h3>'+esc(brand(s.name))+'</h3><p class="m">'+(s.count||0)+" "+srvW(s.count||0)+(s.updated?" · обновлена "+ago(s.updated):"")+"</p>"+(s.error?'<p class="m" style="color:var(--bad)">Не обновилась: '+esc(s.error)+"</p>":t.length?'<p class="m">'+esc(t.join(" · "))+"</p>":"")+((s.announce||"").trim()&&!s.error?'<p class="m">'+esc(s.announce.trim())+"</p>":"")
   +(s.total>0?'<div class="bar"><i style="width:'+Math.min(100,((s.upload||0)+(s.download||0))/s.total*100).toFixed(1)+'%"></i></div>':"")+'<div class="acts">'+(/^https:\/\//.test(s.web||"")?'<a class="btn" href="'+esc(s.web)+'" target="_blank" rel="noopener noreferrer">Кабинет</a>':"")+(/^https:\/\//.test(s.support||"")?'<a class="btn" href="'+esc(s.support)+'" target="_blank" rel="noopener noreferrer">Поддержка</a>':"")+'<button class="btn" data-rm="'+esc(s.id)+'">Удалить</button></div></div>'}).join("")||'<p class="m" style="margin:4px 4px 12px">Подписок пока нет.</p>';
@@ -403,12 +505,28 @@ $("updNow").onclick=async()=>{const b=$("updNow"),r=$("updRes");b.disabled=true;
  const u=S.upd||{};r.textContent=j.err?"Не удалось проверить: "+j.err:u.ver?"Есть версия "+u.ver+((AND()||u.got)?"":u.ready?": установлена, нужен перезапуск":": скачайте на GitHub"):"У вас последняя версия "+S.ver;draw();if(!j.err)updAsk(true)};
 $("tgUpd").onclick=async()=>{const v=S.set.autoupd===false;await api("set",{autoupd:v});if(v)api("upd").then(draw);draw()};
 $("tgHw").onclick=async()=>{await api("set",{hwid:!S.set.hwid});draw()};
-async function loadLog(){const j=await call("log");$("log").textContent=(j.log||"Пусто").trim()}
+// ---------- журнал (1.2.0) ----------
+let logLv="i",logQ="",logPause=false,logOn=false,logSeq=0,logQt=null;
+const LVN={e:"ошибка",w:"важное",i:"инфо",d:"отладка"},p2=n=>String(n).padStart(2,"0");
+function logTime(t){if(!t)return "";const d=new Date(t),n=new Date();return (d.toDateString()==n.toDateString()?"":p2(d.getDate())+"."+p2(d.getMonth()+1)+" ")+p2(d.getHours())+":"+p2(d.getMinutes())+":"+p2(d.getSeconds())}
+function logvHdr(){if(!S)return;const v=(S.set&&S.set.logv)||0,on=v>Date.now();$("tgLogv").classList.toggle("on",on);$("lvHint").textContent=on?"Включено, ещё "+Math.max(1,Math.ceil((v-Date.now())/6e4))+" мин":"Больше записей ядра, само выключится через час"}
+async function loadLog(auto){if(auto&&$("stLog").scrollTop>120)return;const n=++logSeq,j=await call("log",{lv:logLv,q:logQ});if(n!=logSeq)return;
+ if(j.subs)S=j;logvHdr();const L=$("logList");if(j.err){L.innerHTML='<p class="m dng">'+esc(j.err)+"</p>";return}
+ let it=j.items;if(!it)it=String(j.log||"").split("\n").filter(Boolean).map(m=>({t:0,lv:"i",src:"app",m}));
+ it=it.slice(-300).reverse();
+ L.innerHTML=it.length?'<p class="m" style="margin:0 0 4px">Сверху новые.</p>'+it.map(x=>'<div class="lr"><div class="lh"><span>'+esc(logTime(x.t))+'</span><b class="lv-'+(LVN[x.lv]?x.lv:"i")+'">'+(LVN[x.lv]||LVN.i)+"</b><span>"+(x.src=="core"?"ядро":"программа")+'</span></div><div class="lm">'+esc(x.m)+"</div></div>").join(""):'<p class="m">Записей нет.</p>'}
+setInterval(()=>{if(page=="pSet"&&logOn&&!logPause&&!document.hidden)loadLog(true);else if(logOn)logvHdr()},2000);
+$("lvSeg").querySelectorAll("button").forEach(b=>b.onclick=()=>{logLv=b.dataset.v;$("lvSeg").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x==b));loadLog()});
+$("lq").oninput=()=>{clearTimeout(logQt);logQt=setTimeout(()=>{logQ=$("lq").value.trim();loadLog()},300)};
+$("lgPause").onclick=()=>{logPause=!logPause;$("lgPause").textContent=logPause?"Продолжить":"Пауза";$("lgPause").classList.toggle("on",logPause);if(!logPause)loadLog()};
+$("lgCopy").onclick=async()=>{const j=await api("log",{lv:logLv,q:logQ,copy:true});if(j.err)return;const t=j.text||"";if(!t){toast("Журнал пуст",true);return}if(await copyText(t))toast("Скопировано");else showText("Журнал",t)};
+$("lgShare").onclick=async()=>{const j=await api("log",{lv:logLv,q:logQ,share:true});if(!j.err&&j.file)toast("Сохранено в Загрузки")};
+$("rowLogv").onclick=async()=>{const on=!(((S.set&&S.set.logv)||0)>Date.now()),was=S.on;busy=was;draw();const j=await api("logv",{on});busy=false;draw();logvHdr();if(!j.err)toast(on?"Подробный журнал включён на час":"Подробный журнал выключен")};
 // ---------- добавить ----------
 const ADDH="Вставьте ссылку подписки или ссылки серверов vless, vmess, trojan, ss, hysteria2.";
 function openAdd(text,hint){closeAll();$("add").classList.add("open");$("addText").value=text||"";$("addHint").textContent=hint||ADDH;if(!text)setTimeout(()=>$("addText").focus(),50)}
 function closeAll(){askEnd(false);document.querySelectorAll(".sheet").forEach(s=>s.classList.remove("open"))}
-async function paste(){let t="";try{if(window.NC)t=(await call("clip")).clip||"";else t=await navigator.clipboard.readText()}catch(e){}if(t)$("addText").value=t.trim();else toast("В буфере нет текста",true)}
+async function paste(){const t=await clipGet();if(t)$("addText").value=t.trim();else toast("В буфере нет текста",true)}
 async function add(){const t=$("addText").value.trim();if(!t){toast("Вставьте ссылку",true);return}$("addBtn").disabled=true;toast("Добавляю…");const j=await api("add",{text:t});$("addBtn").disabled=false;
  if(!j.err){closeAll();$("addText").value="";toast("Добавлено")}draw()}
 async function upd(){toast("Обновляю подписки…");const j=await api("update");if(!j.err)toast("Подписки обновлены");draw()}

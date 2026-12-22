@@ -34,7 +34,7 @@ public class NcVpn extends VpnService {
     @Override public int onStartCommand(Intent i, int flags, int id) {
         if (i != null && STOP.equals(i.getAction())) { WORK.execute(() -> { stop(); stopSelf(id); }); return START_NOT_STICKY; }
         try { foreground(); } catch (Exception e) {      // Android 12+ не даёт поднять службу из фона
-            err = "Android не дал запустить подключение из фона"; busy = false; Core.note(err + ": " + e); stopSelf(id); return START_NOT_STICKY; }
+            err = "Android не дал запустить подключение из фона"; busy = false; Core.note(err + ": " + e, "e"); stopSelf(id); return START_NOT_STICKY; }
         busy = true; WORK.execute(() -> start(id));
         return START_STICKY;
     }
@@ -56,7 +56,8 @@ public class NcVpn extends VpnService {
             JSONObject sv = c.server(c.set.optString("line"));
             if (sv == null) throw new Exception("нет серверов: добавьте подписку");
             assets();
-            Libv2ray.initCoreEnv(getFilesDir().getAbsolutePath(), "");
+            c.rotate("xray.log"); c.rotate("access.log");       // 1.2.0: журналы ядра до 512 КБ, одна прежняя копия
+            Libv2ray.initCoreEnv(c.assetDir(sv), "");          // 1.2.0: базы профиля, если обе скачаны, иначе встроенные
             String cfg = c.build(sv).toString();
             if (rebuild && tun != null) { try { tun.close(); } catch (Exception ignored) { } tun = null; }
             rebuild = false;
@@ -78,9 +79,9 @@ public class NcVpn extends VpnService {
             });
             core.startLoop(cfg, tun.getFd());
             if (!on) since = System.currentTimeMillis();
-            on = true; err = ""; Core.note("подключено: " + sv.optString("name"));
+            on = true; err = ""; Core.note("подключено: " + sv.optString("name"), "w");
         } catch (Exception e) {
-            err = String.valueOf(e.getMessage()); Core.note("не подключилось: " + err); on = false; stop(); stopSelf(id);
+            err = String.valueOf(e.getMessage()); Core.note("не подключилось: " + err, "e"); on = false; stop(); stopSelf(id);
         } finally { busy = false; }
     }
 

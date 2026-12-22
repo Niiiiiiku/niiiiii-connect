@@ -207,6 +207,28 @@
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
+    <Style x:Key="Ico40" TargetType="Button">
+      <Setter Property="Foreground" Value="#B9B3C8"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="14"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid Width="40" Height="40">
+            <Border x:Name="b" CornerRadius="9" Background="Transparent"/>
+            <Border x:Name="hov" CornerRadius="9" Background="#1AFFFFFF" Opacity="0"/>
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hov" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.28"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#F2EFF8"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Background" Value="#0FFFFFFF"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.35"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
     <Style x:Key="Chrome" TargetType="Button" BasedOn="{StaticResource Ico}">
       <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="10"/><Setter Property="Foreground" Value="#9F99B0"/>
       <Setter Property="Template"><Setter.Value>
@@ -724,48 +746,123 @@
               <RadioButton x:Name="RtAppsTab" Style="{StaticResource Seg}" GroupName="rttab" Content="Программы"/>
             </UniformGrid>
           </Border>
-          <Grid x:Name="RtSitesPane" Grid.Row="1">
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-            <Border Style="{StaticResource Card}" Margin="0,0,0,10">
-              <StackPanel>
-                <TextBlock Text="Что идёт через сервер" Style="{StaticResource H}"/>
-                <Border Style="{StaticResource SegBox}">
-                  <UniformGrid Rows="1">
-                    <RadioButton x:Name="ModeSub" Style="{StaticResource Seg}" GroupName="mode" Content="По подписке"/>
-                    <RadioButton x:Name="ModeSplit" Style="{StaticResource Seg}" GroupName="mode" Content="Заблокированное"/>
-                    <RadioButton x:Name="ModeGlobal" Style="{StaticResource Seg}" GroupName="mode" Content="Весь трафик"/>
-                  </UniformGrid>
-                </Border>
-                <TextBlock x:Name="ModeHint" Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="17" Margin="2,8,0,0"/>
+          <ScrollViewer x:Name="RtSitesPane" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <!-- скрытые переключатели прежних режимов: на них держатся меню режима и перенос настроек -->
+              <StackPanel Visibility="Collapsed">
+                <RadioButton x:Name="ModeSub" GroupName="mode"/><RadioButton x:Name="ModeSplit" GroupName="mode"/><RadioButton x:Name="ModeGlobal" GroupName="mode"/>
+                <TextBlock x:Name="ModeHint"/>
               </StackPanel>
-            </Border>
-            <Border Grid.Row="1" Style="{StaticResource Card}">
-              <Grid>
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <StackPanel Margin="0,0,0,10">
-                  <TextBlock Text="Свои правила" FontWeight="SemiBold" FontSize="14"/>
-                  <TextBlock Style="{StaticResource Cap}" Margin="0,3,0,0" TextWrapping="Wrap" Text="Работают в любом режиме и важнее правил подписки. Выберите список и впишите адреса."/>
+              <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+                <StackPanel>
+                  <TextBlock Text="Что идёт через сервер" Style="{StaticResource H}"/>
+                  <StackPanel x:Name="PfList"/>
                 </StackPanel>
-                <Border Grid.Row="1" Style="{StaticResource SegBox}" Margin="0,0,0,10">
-                  <UniformGrid Rows="1">
-                    <RadioButton x:Name="ListProxy" Style="{StaticResource Seg}" GroupName="list" Content="Через сервер" IsChecked="True"/>
-                    <RadioButton x:Name="ListDirect" Style="{StaticResource Seg}" GroupName="list" Content="Напрямую"/>
-                    <RadioButton x:Name="ListBlock" Style="{StaticResource Seg}" GroupName="list" Content="Блокировать"/>
-                  </UniformGrid>
-                </Border>
-                <StackPanel Grid.Row="2" Margin="2,0,0,8"><TextBlock x:Name="ListAbout" Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="17"/>
-                  <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="16" FontSize="11.5" Margin="0,3,0,0" Text="example.com — сайт со всеми поддоменами · geosite:youtube — готовый список сайтов · 91.108.4.0/22 — IP-адреса. По одному в строке."/></StackPanel>
-                <TextBox x:Name="ListText" Grid.Row="3" Style="{StaticResource Field}" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top"
-                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12.5"
-                         Tag="example.com&#x0a;geosite:youtube&#x0a;geoip:telegram&#x0a;91.108.4.0/22"/>
-                <Grid Grid.Row="4" Margin="0,10,0,0">
-                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <TextBlock x:Name="ListHint" Style="{StaticResource Cap}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="2,0,10,0"/>
-                  <Button x:Name="ListSave" Grid.Column="1" Style="{StaticResource Pri}" Content="Сохранить"/>
-                </Grid>
-              </Grid>
-            </Border>
-          </Grid>
+              </Border>
+              <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+                <StackPanel>
+                  <TextBlock Text="Свои правила" FontWeight="SemiBold" FontSize="14"/>
+                  <TextBlock Style="{StaticResource Cap}" Margin="0,3,0,10" TextWrapping="Wrap" Text="Работают в любом профиле и важнее его правил. Выберите список и впишите адреса."/>
+                  <Border Style="{StaticResource SegBox}" Margin="0,0,0,10">
+                    <UniformGrid Rows="1">
+                      <RadioButton x:Name="ListProxy" Style="{StaticResource Seg}" MinHeight="40" GroupName="list" Content="Через сервер" IsChecked="True"/>
+                      <RadioButton x:Name="ListDirect" Style="{StaticResource Seg}" MinHeight="40" GroupName="list" Content="Напрямую"/>
+                      <RadioButton x:Name="ListBlock" Style="{StaticResource Seg}" MinHeight="40" GroupName="list" Content="Блокировать"/>
+                    </UniformGrid>
+                  </Border>
+                  <StackPanel Margin="2,0,0,8"><TextBlock x:Name="ListAbout" Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="17"/>
+                    <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="16" FontSize="11.5" Margin="0,3,0,0" Text="example.com — сайт со всеми поддоменами · geosite:youtube — готовый список сайтов · 91.108.4.0/22 — IP-адреса. По одному в строке."/></StackPanel>
+                  <TextBox x:Name="ListText" Height="150" Style="{StaticResource Field}" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top"
+                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12.5"
+                           Tag="example.com&#x0a;geosite:youtube&#x0a;geoip:telegram&#x0a;91.108.4.0/22"/>
+                  <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ListHint" Style="{StaticResource Cap}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="2,0,10,0"/>
+                    <Button x:Name="ListSave" Grid.Column="1" Style="{StaticResource Pri}" MinHeight="40" Content="Сохранить"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- ===== расширенные: профиль маршрутов ===== -->
+              <Border Style="{StaticResource Card}" Margin="0,0,0,4">
+                <StackPanel>
+                  <Border x:Name="AdvHead" MinHeight="44" Padding="14,0" CornerRadius="10" Background="#14FFFFFF" BorderBrush="#1AFFFFFF" BorderThickness="1" Cursor="Hand">
+                    <Grid><TextBlock Text="Расширенные" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="AdvChev" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#B5A8FF" HorizontalAlignment="Right" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><TextBlock.RenderTransform><RotateTransform Angle="0"/></TextBlock.RenderTransform></TextBlock></Grid>
+                  </Border>
+                  <StackPanel x:Name="AdvBody" Visibility="Collapsed" Margin="0,12,0,0">
+                    <StackPanel x:Name="AdvView">
+                      <TextBlock x:Name="AdvAbout" Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="17" Text="Это встроенный профиль, его правила менять нельзя. «Изменить» создаст свой профиль на его основе и выберет его."/>
+                      <Border Margin="0,10,0,0" Padding="12,10" CornerRadius="11" Background="#0AFFFFFF"><TextBlock x:Name="AdvSum" TextWrapping="Wrap" FontSize="12.5" LineHeight="18" Foreground="#CFC9DC"/></Border>
+                      <Button x:Name="AdvNewBtn" Style="{StaticResource Pri}" MinHeight="40" Content="Изменить" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+                    </StackPanel>
+                    <StackPanel x:Name="AdvEditor" Visibility="Collapsed">
+                      <TextBlock Text="Название" Style="{StaticResource Lbl}"/>
+                      <TextBox x:Name="AdvName" Style="{StaticResource Field}" MinHeight="40" MaxLength="40" Tag="Мой профиль"/>
+
+                      <TextBlock Text="Напрямую" Style="{StaticResource H}" Margin="0,16,0,6"/>
+                      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <StackPanel><TextBlock Text="Сайты" Style="{StaticResource Lbl}"/><TextBox x:Name="AdvDirSites" Style="{StaticResource Field}" Height="84" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12" Tag="example.com&#x0a;geosite:youtube"/></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Text="IP" Style="{StaticResource Lbl}"/><TextBox x:Name="AdvDirIp" Style="{StaticResource Field}" Height="84" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12" Tag="91.108.4.0/22&#x0a;geoip:telegram"/></StackPanel></Grid>
+                      <TextBlock Text="Через сервер" Style="{StaticResource H}" Margin="0,16,0,6"/>
+                      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <StackPanel><TextBlock Text="Сайты" Style="{StaticResource Lbl}"/><TextBox x:Name="AdvPrxSites" Style="{StaticResource Field}" Height="84" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12" Tag="example.com&#x0a;geosite:youtube"/></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Text="IP" Style="{StaticResource Lbl}"/><TextBox x:Name="AdvPrxIp" Style="{StaticResource Field}" Height="84" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12" Tag="91.108.4.0/22&#x0a;geoip:telegram"/></StackPanel></Grid>
+                      <TextBlock Text="Блокировать" Style="{StaticResource H}" Margin="0,16,0,6"/>
+                      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <StackPanel><TextBlock Text="Сайты" Style="{StaticResource Lbl}"/><TextBox x:Name="AdvBlkSites" Style="{StaticResource Field}" Height="84" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12" Tag="example.com&#x0a;geosite:youtube"/></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Text="IP" Style="{StaticResource Lbl}"/><TextBox x:Name="AdvBlkIp" Style="{StaticResource Field}" Height="84" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12" Tag="91.108.4.0/22&#x0a;geoip:telegram"/></StackPanel></Grid>
+
+                      <TextBlock Text="Всё остальное" Style="{StaticResource H}" Margin="0,16,0,6"/>
+                      <Border Style="{StaticResource SegBox}">
+                        <UniformGrid Rows="1">
+                          <RadioButton x:Name="GpProxy" Style="{StaticResource Seg}" MinHeight="40" GroupName="gp" Content="Через сервер"/>
+                          <RadioButton x:Name="GpDirect" Style="{StaticResource Seg}" MinHeight="40" GroupName="gp" Content="Напрямую"/>
+                        </UniformGrid>
+                      </Border>
+
+                      <TextBlock Text="DNS" Style="{StaticResource H}" Margin="0,16,0,6"/>
+                      <TextBlock Text="DNS через сервер" Style="{StaticResource Lbl}"/>
+                      <TextBox x:Name="AdvDnsRem" Style="{StaticResource Field}" MinHeight="40" Tag="https://1.1.1.1/dns-query"/>
+                      <TextBlock Text="Местный DNS, для российских сайтов" Style="{StaticResource Lbl}" Margin="0,10,0,6"/>
+                      <TextBox x:Name="AdvDnsLoc" Style="{StaticResource Field}" MinHeight="40" Tag="77.88.8.8"/>
+                      <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="16" Margin="2,6,0,0" Text="https://… — DoH, иначе IP-адрес. Пусто — как в подписке."/>
+
+                      <TextBlock Text="Порядок списков" Style="{StaticResource H}" Margin="0,16,0,2"/>
+                      <TextBlock Style="{StaticResource Cap}" Margin="2,0,0,4" Text="Что выше, то важнее."/>
+                      <StackPanel x:Name="OrdList"/>
+
+                      <TextBlock Text="Базы списков" Style="{StaticResource H}" Margin="0,16,0,6"/>
+                      <TextBlock Text="Адрес geoip" Style="{StaticResource Lbl}"/>
+                      <TextBox x:Name="AdvGeoIp" Style="{StaticResource Field}" MinHeight="40" Tag="https://…/geoip.dat"/>
+                      <TextBlock Text="Адрес geosite" Style="{StaticResource Lbl}" Margin="0,10,0,6"/>
+                      <TextBox x:Name="AdvGeoSite" Style="{StaticResource Field}" MinHeight="40" Tag="https://…/geosite.dat"/>
+                      <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="GeoLine" Style="{StaticResource Cap}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="2,0,10,0"/>
+                        <Button x:Name="GeoNowBtn" Grid.Column="1" Style="{StaticResource Btn}" MinHeight="40" Content="Обновить сейчас"/>
+                      </Grid>
+
+                      <WrapPanel Margin="0,18,0,0">
+                        <Button x:Name="AdvSave" Style="{StaticResource Pri}" MinHeight="40" Content="Сохранить" Margin="0,0,8,8"/>
+                        <Button x:Name="AdvCopy" Style="{StaticResource Btn}" MinHeight="40" Content="Скопировать ссылку" Margin="0,0,8,8"/>
+                        <Button x:Name="AdvDel" Style="{StaticResource Btn}" MinHeight="40" Content="Удалить" Margin="0,0,8,8" Foreground="#EF5B5B"/>
+                      </WrapPanel>
+                    </StackPanel>
+
+                    <Border Style="{StaticResource Sep}"/>
+                    <TextBlock Text="Импорт" Style="{StaticResource H}" Margin="0,0,0,2"/>
+                    <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="17" Margin="0,0,0,8" Text="Вставьте ссылку incy://routing/…, happ://… или JSON профиля."/>
+                    <TextBox x:Name="ImpTxt" Style="{StaticResource Field}" Height="84" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12" Tag="incy://routing/add/…"/>
+                    <WrapPanel Margin="0,10,0,0">
+                      <Button x:Name="ImpGoBtn" Style="{StaticResource Pri}" MinHeight="40" Content="Импортировать" Margin="0,0,8,0"/>
+                      <Button x:Name="ImpPasteBtn" Style="{StaticResource Btn}" MinHeight="40" Content="Вставить из буфера"/>
+                    </WrapPanel>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
           <Grid x:Name="RtAppsPane" Grid.Row="1" Visibility="Collapsed">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
             <Border Style="{StaticResource Card}" Margin="0,0,0,10">
@@ -879,24 +976,6 @@
               </Border>
               <Border Style="{StaticResource Card}" Margin="0,10,0,0">
                 <StackPanel>
-                  <TextBlock Text="DNS" Style="{StaticResource H}"/>
-                  <TextBlock Text="Как применять правила к адресам" Style="{StaticResource Lbl}"/>
-                  <Border Style="{StaticResource SegBox}">
-                    <UniformGrid Rows="2" Columns="2">
-                      <RadioButton x:Name="DsSub" Style="{StaticResource Seg}" GroupName="ds" Content="Авто" ToolTip="Как в подписке"/>
-                      <RadioButton x:Name="DsAsIs" Style="{StaticResource Seg}" GroupName="ds" Content="Только домены" ToolTip="AsIs"/>
-                      <RadioButton x:Name="DsIp" Style="{StaticResource Seg}" GroupName="ds" Content="Домены, затем IP" ToolTip="IPIfNonMatch"/>
-                      <RadioButton x:Name="DsDemand" Style="{StaticResource Seg}" GroupName="ds" Content="Сразу по IP" ToolTip="IPOnDemand"/>
-                    </UniformGrid>
-                  </Border>
-                  <TextBlock Text="Зарубежный DNS" Style="{StaticResource Lbl}" Margin="0,12,0,6"/>
-                  <TextBox x:Name="SetDnsRemote" Style="{StaticResource Field}" Tag="Как в подписке, например https://1.1.1.1/dns-query"/>
-                  <TextBlock Text="Российский DNS" Style="{StaticResource Lbl}" Margin="0,10,0,6"/>
-                  <TextBox x:Name="SetDnsLocal" Style="{StaticResource Field}" Tag="Как в подписке, например 77.88.8.8"/>
-                </StackPanel>
-              </Border>
-              <Border Style="{StaticResource Card}" Margin="0,10,0,0">
-                <StackPanel>
                   <TextBlock Text="Обход блокировок" Style="{StaticResource H}"/>
                   <CheckBox x:Name="OptFrag" Style="{StaticResource Switch}" Content="Фрагментация TLS" Tag="Помогает, если провайдер обрывает соединение с сервером. Подключение чуть дольше."/>
                   <Grid Margin="0,10,0,0">
@@ -928,23 +1007,26 @@
           </ScrollViewer>
 
           <Grid x:Name="LogPane" Grid.Row="1" Visibility="Collapsed">
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-            <Grid Margin="0,0,0,10">
-              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <Border Style="{StaticResource SegBox}">
-                <UniformGrid Rows="1">
-                  <RadioButton x:Name="LogErr" Style="{StaticResource Seg}" GroupName="log" Content="Ошибки"/>
-                  <RadioButton x:Name="LogWarn" Style="{StaticResource Seg}" GroupName="log" Content="Важное"/>
-                  <RadioButton x:Name="LogInfo" Style="{StaticResource Seg}" GroupName="log" Content="Всё"/>
-                  <RadioButton x:Name="LogDebug" Style="{StaticResource Seg}" GroupName="log" Content="Отладка"/>
-                </UniformGrid>
-              </Border>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,-4,0" VerticalAlignment="Center">
-                <Button x:Name="CopyLogBtn" Style="{StaticResource Ico}" Content="&#xE8C8;" ToolTip="Скопировать журнал"/>
-                <Button x:Name="FolderBtn" Style="{StaticResource Ico}" Content="&#xE838;" ToolTip="Открыть папку программы"/>
-              </StackPanel>
-            </Grid>
-            <TextBox x:Name="LogBox" Grid.Row="1" Style="{StaticResource Field}" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" Foreground="#B9B3C8"
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Border Style="{StaticResource SegBox}" Margin="0,0,0,8">
+              <UniformGrid Rows="1">
+                <RadioButton x:Name="LogErr" Style="{StaticResource Seg}" MinHeight="40" GroupName="log" Content="Ошибки"/>
+                <RadioButton x:Name="LogWarn" Style="{StaticResource Seg}" MinHeight="40" GroupName="log" Content="Важное"/>
+                <RadioButton x:Name="LogInfo" Style="{StaticResource Seg}" MinHeight="40" GroupName="log" Content="Всё"/>
+                <RadioButton x:Name="LogDebug" Style="{StaticResource Seg}" MinHeight="40" GroupName="log" Content="Отладка"/>
+              </UniformGrid>
+            </Border>
+            <TextBox x:Name="LogQ" Grid.Row="1" Style="{StaticResource Field}" MinHeight="40" Margin="0,0,0,8" Tag="Поиск в журнале"/>
+            <WrapPanel Grid.Row="2" Margin="0,0,0,8">
+              <Button x:Name="LogPauseBtn" Style="{StaticResource Btn}" MinHeight="40" Content="Пауза" Margin="0,0,8,0"/>
+              <Button x:Name="CopyLogBtn" Style="{StaticResource Btn}" MinHeight="40" Content="Скопировать" ToolTip="Скопировать журнал (ссылки, ключи и адреса вырезаются)" Margin="0,0,8,0"/>
+              <Button x:Name="ShareLogBtn" Style="{StaticResource Btn}" MinHeight="40" Content="Поделиться" ToolTip="Сохранить файл в «Загрузки»" Margin="0,0,8,0"/>
+              <Button x:Name="FolderBtn" Style="{StaticResource Ico40}" Content="&#xE838;" ToolTip="Открыть папку программы"/>
+            </WrapPanel>
+            <Border Grid.Row="3" Style="{StaticResource Card}" Padding="14,6" Margin="0,0,0,8">
+              <CheckBox x:Name="OptLogv" Style="{StaticResource Switch}" Content="Подробно на час" Tag="Ядро пишет больше, само выключится через час."/>
+            </Border>
+            <TextBox x:Name="LogBox" Grid.Row="4" Style="{StaticResource Field}" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" Foreground="#B9B3C8"
                      TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"/>
           </Grid>
         </Grid>

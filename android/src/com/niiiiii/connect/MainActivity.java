@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         pool.submit(() -> { core.pingAll(); refresh(); });
         pool.submit(() -> updCheck(false));
-        if (!subLoop) { subLoop = true; final android.content.Context app = getApplicationContext(); new Thread(() -> { while (true) { subAuto(app, false);
+        if (!subLoop) { subLoop = true; final android.content.Context app = getApplicationContext(); new Thread(() -> { while (true) { subAuto(app, false); geoAuto(app);
             try { Thread.sleep(600_000L); } catch (InterruptedException e) { return; } } }, "sub-auto").start(); }   // 12.12: подписки сами раз в час (Core.updateDue)
         deep = deepUrl(getIntent());
         // «Подключаться при запуске»: разрешение на VPN уже дано — включаем сразу
@@ -106,7 +106,7 @@ public class MainActivity extends Activity {
             pool.submit(() -> {
                 String out;
                 try { out = handle(id, path, new JSONObject(args == null || args.isEmpty() ? "{}" : args)); }
-                catch (Throwable e) { Core.note("ошибка " + path + ": " + e); out = withState("ошибка: " + e.getMessage()); }      // Throwable: без ответа кнопка в окне зависала
+                catch (Throwable e) { Core.note("ошибка " + path + ": " + e, "e"); out = withState("ошибка: " + e.getMessage()); }      // Throwable: без ответа кнопка в окне зависала
                 if (out != null) done(id, out);
             });
         }
@@ -139,7 +139,40 @@ public class MainActivity extends Activity {
                 sessTotal += up + dn;
                 return new JSONObject().put("down", dn / dt).put("up", up / dt).put("total", sessTotal).toString();
             }
-            case "log": return new JSONObject().put("log", Core.log()).toString();
+            case "log": {           // 1.2.0: записи с уровнем и поиском; copy — текст с вырезанным, share — системное окно «Поделиться»
+                java.util.List<JSONObject> it = core.logPick(a.optString("lv", "i"), a.optString("q"));
+                if (a.optBoolean("copy") || a.optBoolean("share")) {
+                    String txt = Routing.rmask(Core.logText(it), core.maskHosts());
+                    if (a.optBoolean("copy")) return new JSONObject().put("text", txt).toString();
+                    final String sh = txt.length() > 200_000 ? txt.substring(txt.length() - 200_000) : txt;     // предел передачи между программами Android
+                    ui.post(() -> { try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Журнал Niiiiii Connect").putExtra(Intent.EXTRA_TEXT, sh), "Поделиться журналом")); }
+                        catch (Exception e) { Core.note("поделиться журналом: " + e.getMessage(), "w"); } });
+                    return new JSONObject().put("ok", true).toString();
+                }
+                JSONArray items = new JSONArray(); for (int i = Math.max(0, it.size() - 500); i < it.size(); i++) items.put(it.get(i));
+                return new JSONObject().put("items", items).put("logv", core.set.optLong("logv", 0)).put("log", Core.logText(it.subList(Math.max(0, it.size() - 150), it.size()))).toString();
+            }
+            case "logv": { boolean was = NcVpn.on; core.logvSet(a.optBoolean("on")); if (was) err = waitOn(); break; }
+            case "geo":             // 1.2.0: базы профиля скачать сейчас и переподключить
+                err = core.geoFetch(core.curProf(null), true);
+                if (err == null && NcVpn.on) { startVpn(); err = waitOn(); }
+                break;
+            case "rimport": {
+                Routing.Res r = Routing.rimport(a.optString("text"));
+                return (r.err != null ? new JSONObject().put("err", Routing.RERR.containsKey(r.err) ? Routing.RERR.get(r.err) : r.err) : new JSONObject().put("profile", r.v)).toString();
+            }
+            case "rexport": {
+                JSONObject rs = core.set.optJSONObject("route"); JSONArray my = rs == null ? null : rs.optJSONArray("my"); JSONObject pr = null;
+                for (int i = 0; my != null && i < my.length(); i++) { JSONObject x = my.optJSONObject(i); if (x != null && a.optString("id").equals(x.optString("id"))) pr = x; }
+                return (pr != null ? new JSONObject().put("link", Routing.rexport(pr)) : new JSONObject().put("err", "нет такого профиля")).toString();
+            }
+            case "clipset": {       // запись в буфер обмена (ui.html на Android); текст в журнал не пишется
+                final String t = a.optString("text"); final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1); final boolean[] ok = {false};
+                ui.post(() -> { try { android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Niiiiii Connect", t)); ok[0] = true; } catch (Exception ignored) { } l.countDown(); });
+                l.await(3, java.util.concurrent.TimeUnit.SECONDS);
+                return (ok[0] ? new JSONObject().put("ok", true) : new JSONObject().put("err", "не удалось записать в буфер обмена")).toString();
+            }
             case "clip": {
                 final String[] c = {""}; final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
                 ui.post(() -> { try { android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE); android.content.ClipData d = cm.getPrimaryClip();
@@ -163,7 +196,16 @@ public class MainActivity extends Activity {
                 startVpn(); err = waitOn(); pool.submit(() -> subAuto(this, true)); break;     // 12.12: и подписку свежей, вдруг ключ сменился
             case "disconnect": startService(new Intent(this, NcVpn.class).setAction(NcVpn.STOP)); for (int i = 0; i < 30 && NcVpn.on; i++) Thread.sleep(100); break;
             case "set": {
-                String md = a.optString("mode"); if (md.equals("sub") || md.equals("split") || md.equals("global")) core.set.put("mode", md);
+                String md = a.optString("mode");
+                if (md.equals("sub") || md.equals("split") || md.equals("global")) {        // старый путь: переключает и выбранный профиль
+                    core.set.put("mode", md); JSONObject rs = core.set.optJSONObject("route"); if (rs == null) rs = new JSONObject().put("my", new JSONArray());
+                    core.set.put("route", Routing.copy(rs).put("cur", md.equals("split") ? "blocked" : md.equals("global") ? "all" : "sub"));
+                }
+                JSONObject ro = a.optJSONObject("route");
+                if (ro != null) {           // 1.2.0: свои профили проверяются как импорт, до 20; mode пишется для отката на 1.1.20
+                    Routing.Res r = Routing.rcheck(ro); if (r.err != null) return new JSONObject().put("err", r.err).toString();
+                    String cur = r.v.optString("cur"); core.set.put("route", r.v).put("mode", cur.equals("blocked") ? "split" : cur.equals("all") ? "global" : "sub");
+                }
                 for (String k : new String[]{"hwid", "auto", "autoupd"}) if (a.has(k)) core.set.put(k, a.optBoolean(k));
                 JSONArray pf = a.optJSONArray("poff");
                 if (pf != null) { JSONArray r = new JSONArray(); for (int i = 0; i < pf.length() && i < 200; i++) { String v = pf.optString(i); if (Core.known(v)) r.put(v); } core.set.put("poff", r); }
@@ -172,7 +214,7 @@ public class MainActivity extends Activity {
                 JSONArray ap = a.optJSONArray("apps");
                 if (ap != null) { JSONArray r = new JSONArray(); for (int i = 0; i < ap.length() && i < 500; i++) { String v = ap.optString(i); if (v.matches("[A-Za-z0-9_.]{1,200}")) r.put(v); } core.set.put("apps", r); NcVpn.rebuild = true; }
                 core.save();
-                if (NcVpn.on && (a.has("mode") || ru != null || ap != null || pf != null)) { startVpn(); err = waitOn(); }
+                if (NcVpn.on && (a.has("mode") || ro != null || ru != null || ap != null || pf != null)) { startVpn(); err = waitOn(); }
                 break;
             }
             case "check":
@@ -207,7 +249,9 @@ public class MainActivity extends Activity {
                     .put("line", core.set.optString("line")).put("core", true).put("pinged", core.pinged).put("err", err == null ? JSONObject.NULL : err);
             deep = null;
             o.put("set", new JSONObject().put("mode", core.set.optString("mode", "sub")).put("tun", true).put("hwid", core.set.optBoolean("hwid", true)).put("socks", Core.SOCKS).put("http", 0)
-                    .put("auto", core.set.optBoolean("auto")).put("rules", core.set.optJSONObject("rules")).put("apps", core.set.optJSONArray("apps")).put("poff", core.set.optJSONArray("poff")).put("autoupd", core.set.optBoolean("autoupd", true)));
+                    .put("auto", core.set.optBoolean("auto")).put("rules", core.set.optJSONObject("rules")).put("apps", core.set.optJSONArray("apps")).put("poff", core.set.optJSONArray("poff")).put("autoupd", core.set.optBoolean("autoupd", true))
+                    .put("route", core.set.optJSONObject("route") == null ? JSONObject.NULL : core.set.optJSONObject("route")).put("logv", core.set.optLong("logv", 0)));
+            JSONObject sr = core.subRoute(); o.put("subroute", sr == null ? JSONObject.NULL : sr).put("geo", core.geoInfo());
             o.put("upd", upd);
             JSONArray subs = new JSONArray(), cs = core.subs, cv = core.srvs;      // свои ссылки: обновление подписки подменяет списки целиком
             for (int i = 0; i < cs.length(); i++) {
@@ -297,6 +341,11 @@ public class MainActivity extends Activity {
         Core core = Core.get(ctx); int r = core.updateDue(fresh); if (r == 0) return;
         if (r == 2 && NcVpn.on) { Core.note("сервер в подписке изменился — переподключаю"); ctx.startService(new Intent(ctx, NcVpn.class).setAction(NcVpn.START)); }
         core.pingAll(); refresh();
+    }
+    /** 1.2.0: базы профиля раз в 72 ч или по routing-geo-update-interval подписки (как sub_loop эталона); новые берутся при следующем подключении */
+    static void geoAuto(android.content.Context ctx) {
+        try { Core core = Core.get(ctx); String e = core.geoFetch(core.curProf(null), false); if (e != null) Core.note("базы списков: " + e, "w"); }
+        catch (Exception e) { Core.note("базы списков: " + e.getMessage(), "w"); }
     }
     void updDownload(String v) throws Exception {
         String name = "NiiiiiiConnect-" + v + ".apk", base = "https://github.com/" + REPO + "/releases/download/v" + v + "/";

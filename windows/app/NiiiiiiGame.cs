@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.1.20.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace NiiiiiiGame
 {
@@ -441,7 +441,7 @@ namespace NiiiiiiGame
         string P(string n) { return System.IO.Path.Combine(Dir, n); }
         readonly JavaScriptSerializer J = new JavaScriptSerializer();
         readonly ObservableCollection<Line> Lines = new ObservableCollection<Line>();
-        readonly List<string> Events = new List<string>();
+        readonly List<LogItem> Events = new List<LogItem>();      // 1.2.0: последние 500 записей программы (уровень, источник)
         readonly string[] Args;
         Process xr; bool on, busy, closing, loading, shot, look; DateTime since; long total, tick; string exitInfo = "—";
         Grid PowerBtn, TitleBar, StatsBox, Sheet; Ellipse PowerGlow, PowerBg; Path PowerIcon;
@@ -525,7 +525,7 @@ namespace NiiiiiiGame
             PowerBtn.MouseLeftButtonDown += (s, e) => Scale(0.97);
             PowerBtn.MouseLeftButtonUp += (s, e) => { Scale(1.03); if (on) Disconnect(); else Connect(); };
             F<Button>("FolderBtn").Click += (s, e) => Process.Start("explorer.exe", "\"" + Dir + "\"");
-            F<Button>("CopyLogBtn").Click += (s, e) => { try { Clipboard.SetText(LogBox.Text); } catch { } };
+            WireRoutes();
             W.Closing += (s, e) => { closing = true; if (!shot) Shutdown(); };
             // пинг обновляется сам раз в 45 с, пока окно открыто
             var pt = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
@@ -592,7 +592,7 @@ namespace NiiiiiiGame
             };
             SearchBox.TextChanged += (s, e) => Filter();
 
-            LoadSettings();
+            LoadSettings(); RouteInit();
             SeedApps(); dcWant = Flag("discord", true); ShowApps(null);
             dcWant = Flag("discord", true); OptEnvProxy.IsChecked = Flag("envProxy", false); OptTun.IsChecked = Flag("tun", false); OptGames.IsChecked = Flag("games", true); OptAuto.IsChecked = Flag("auto", false); OptStart.IsChecked = StartupOn();
             OptAuto.Click += (s, e) => { S["auto"] = OptAuto.IsChecked == true; SaveSettings(); };
@@ -674,7 +674,7 @@ namespace NiiiiiiGame
                 if (keep != null && hidden.ContainsKey(keep))
                 {
                     Note("строгая копия скрыта: выбираю обычную, режим «Весь трафик»"); keep = hidden[keep];
-                    if (Txt("mode", "sub") != "global") { S["mode"] = "global"; SaveSettings(); F<RadioButton>("ModeGlobal").IsChecked = true; ShowModeHint(); if (on) ApplySoon(); }
+                    if (RouteCur() != "all") { S["mode"] = "global"; CurFromMode("global"); SaveSettings(); F<RadioButton>("ModeGlobal").IsChecked = true; ShowModeHint(); if (on) ApplySoon(); }
                 }
                 var sel = Lines.FirstOrDefault(x => x.Key == keep) ?? Lines.FirstOrDefault(x => x.Full == keep) ?? Lines.FirstOrDefault();
                 LinesList.SelectedItem = sel; Filter(); ShowLine(sel);
@@ -835,16 +835,14 @@ namespace NiiiiiiGame
             string ua = Str(S, "ua"), how = Txt("hwid", "incy"); bool ins = Flag("insecure", false);
             IWebProxy px = on ? new WebProxy("127.0.0.1", curHttp) : null;
             foreach (var x in list) { var v = SubViews.FirstOrDefault(y => y.Id == x.Id); if (v != null) v.Busy(); }
-            var cur = Selected() != null ? St.Srvs.FirstOrDefault(x => x.Key == Selected().Key) : null; string before = cur != null ? cur.Json + cur.Link : null;
+            var cur = Selected() != null ? St.Srvs.FirstOrDefault(x => x.Key == Selected().Key) : null; string before = cur != null ? cur.Json + cur.Link : null; var rt = Route();
             var res = await Task.Run(() =>
             {
                 var r = new List<string>(); string hw = null;
                 try { hw = St.Hwid(how); } catch { }
                 foreach (var x in list) { var e = St.Update(x, ua, hw, ins, px); r.Add(x.Name + ": " + (e == null ? "серверов " + x.Count : e)); }
-                foreach (var pr in St.Subs.Where(x => !string.IsNullOrEmpty(x.Routing)).Select(x => x.Routing).Distinct().ToList())
-                {
-                    try { var e = St.FetchGeo(Store.J.DeserializeObject(pr) as Dictionary<string, object>, px); if (e != null) r.Add("базы списков: " + e); } catch { }
-                }
+                // 1.2.0: базы того профиля, по которому идут правила (как cur_prof эталона), раз в routing-geo-update-interval или 72 ч
+                try { bool got; var e = St.FetchGeo(St.CurProf(cur, rt), px, false, out got); if (e != null) r.Add("базы списков: " + e); else if (got) r.Add("базы списков обновлены"); } catch { }
                 try { St.Save(); } catch (Exception e) { r.Add("не сохранить: " + e.Message); }
                 return r;
             });
@@ -1098,7 +1096,7 @@ namespace NiiiiiiGame
         }
         void ShowModeHint()
         {
-            var m = Txt("mode", "sub"); var l = Selected(); var sv = l != null ? St.Srvs.FirstOrDefault(x => x.Key == l.Key) : null;
+            var m = Txt("mode", "sub"); var l = Selected(); var rc = RouteCur(); var sv = l != null ? St.Srvs.FirstOrDefault(x => x.Key == l.Key) : null;
             var pr = sv != null ? St.Profile(sv) : null;
             string t;
             if (m == "global") t = "Всё через сервер, кроме домашней сети. Выбирайте, если сайт не открывается в других режимах. Российские сайты тоже пойдут через сервер, и некоторые банки могут не пустить.";     // 12.12: владелец — «по маршрутам непонятно»
@@ -1106,8 +1104,11 @@ namespace NiiiiiiGame
                 t = pr != null ? "Через сервер — только сайты и сервисы, заблокированные в России. Всё остальное, и зарубежное тоже, — напрямую. Если нужный сайт не открывается, впишите его ниже в список «Через сервер»."
                                : "В подписке нет списка блокировок, поэтому действуют её правила.";
             else t = sv != null && sv.Json != null ? "Рекомендуем. Российские сайты, банки и игры идут напрямую, остальное — через сервер. Списки задаёт подписка и обновляет сама." : "У этого сервера нет правил подписки, поэтому — как «Заблокированное», если в подписке есть список блокировок.";
+            var my = Routing.Builtin(rc) ? null : MyProfile(rc);      // 1.2.0: свой профиль (например, «Мои настройки» из прежних «Расширенных»)
+            if (my != null) t = "Свой профиль «" + Routing.Str(my, "Name", rc) + "»: свои списки, DNS и порядок правил.";
             ModeHint.Text = t;
-            ChipModeText.Text = m == "global" ? "Весь трафик" : m == "split" ? "Только заблокированное" : "По подписке";
+            ChipModeText.Text = my != null ? Routing.Str(my, "Name", rc) : m == "global" ? "Весь трафик" : m == "split" ? "Только заблокированное" : "По подписке";
+            DrawRoutes();
         }
 
         // пинг серверов: адрес сервера узнаём один раз (кэш), затем две попытки и берём лучшую — первая с холодным DNS и путём давала 600 мс;
@@ -1417,14 +1418,14 @@ namespace NiiiiiiGame
                     int sp = curSocks; string r = await Task.Run(() => Discord.On(P("dvp"), sp)); dc = r == null; Note(r ?? "Discord: чат, голос и стримы через сервер");
                 }
                 SaveState(prev, dc); discordOn = dc;
-                on = true; since = DateTime.Now; total = 0; Note("включено: " + l.Full + " · режим " + Txt("mode", "sub"));
+                on = true; since = DateTime.Now; total = 0; Note("включено: " + l.Full + " · маршруты " + RouteCur(), "w");
                 proxyAt = DateTime.Now; staleOff = false;
                 SetOn(); Toast("Подключено", l.Name + (dc ? " · Discord через сервер" : "")); await Task.Delay(1200); SelfTest(); PingAll(true); ShowStale();
             }
             catch (Exception e)
             {
                 var msg = e is CfgError ? "сервер или настройки не приняты: " + e.Message : e.Message;
-                Toast("Не удалось подключиться", msg); Note("ошибка подключения: " + msg); ShutdownCore(); SetOff(); SubText.Text = "Не удалось подключиться"; Toast2("Не удалось подключиться. Попробуйте другой сервер — подробности в журнале.", true);
+                Toast("Не удалось подключиться", msg); Note("ошибка подключения: " + msg, "e"); ShutdownCore(); SetOff(); SubText.Text = "Не удалось подключиться"; Toast2("Не удалось подключиться. Попробуйте другой сервер — подробности в журнале.", true);
             }
             finally { busy = false; }
         }
@@ -1443,7 +1444,7 @@ namespace NiiiiiiGame
                 throw new CfgError(last.Length > 240 ? last.Substring(last.Length - 240) : last);
             }
             KillXray(); System.IO.File.Copy(tmp, P("run.json"), true); System.IO.File.Delete(tmp);
-            Rotate("xray.log");
+            Rotate("xray.log"); Rotate("access.log");
             var psi = new ProcessStartInfo(P("xray.exe"), "run -config \"" + P("run.json") + "\"") { WorkingDirectory = Dir, UseShellExecute = false, CreateNoWindow = true };
             psi.EnvironmentVariables["XRAY_LOCATION_ASSET"] = geo;
             xr = Process.Start(psi); Boost(xr, ProcessPriorityClass.High);
@@ -1462,16 +1463,16 @@ namespace NiiiiiiGame
                 if (!curTun) SysProxy.Set(1, "127.0.0.1:" + curHttp, Bypass());
                 if (st != null && st.ContainsKey("env")) { int hp = curHttp; await Task.Run(() => EnvProxy.Set(hp)); }
                 if (discordOn && oldSocks != curSocks) { int sp = curSocks; await Task.Run(() => Discord.On(P("dvp"), sp)); }
-                since = DateTime.Now; total = 0; Note("подключено: " + l.Full); SetOn(); await Task.Delay(1200); Check();
+                since = DateTime.Now; total = 0; Note("подключено: " + l.Full, "w"); SetOn(); await Task.Delay(1200); Check();
                 if (!updating && St.Subs.Any(x => x.Id != Store.Manual && Fresh(x))) await UpdateSubs(false, "*fresh");     // 12.12: подписку свежей, вдруг ключ сменился
             }
             catch (CfgError e)
             {
-                Note("не принято, работает прежнее: " + e.Message);
+                Note("не принято, работает прежнее: " + e.Message, "e");
                 if (xr != null && !xr.HasExited) { SetOn(); Toast2("Не удалось применить настройки. Работает прежний сервер.", true); Toast("Настройки не приняты", e.Message); }
                 else { ShutdownCore(); on = false; SetOff(); }
             }
-            catch (Exception e) { Note("ошибка переключения: " + e.Message); ShutdownCore(); on = false; SetOff(); SubText.Text = e.Message; }
+            catch (Exception e) { Note("ошибка переключения: " + e.Message, "e"); ShutdownCore(); on = false; SetOff(); SubText.Text = e.Message; }
             finally { busy = false; }
         }
         void ApplySoon() { if (on) applyAt = DateTime.Now.AddSeconds(1); }
@@ -1479,7 +1480,7 @@ namespace NiiiiiiGame
         {
             if (busy) return; busy = true; SetBusy("Отключение…");
             await Task.Run(() => ShutdownCore());
-            on = false; busy = false; discordOn = false; Note("отключено"); SetOff(); Toast("Отключено", "Настройки прокси Windows восстановлены"); Check();
+            on = false; busy = false; discordOn = false; Note("отключено", "w"); SetOff(); Toast("Отключено", "Настройки прокси Windows восстановлены"); Check();
         }
         void Shutdown() { if (on || System.IO.File.Exists(StateF)) ShutdownCore(); on = false; }
         // выключение без окна: Discord обратно, прокси Windows и переменные прокси как были, свой xray остановить
@@ -1620,10 +1621,11 @@ namespace NiiiiiiGame
             {
                 var t = DateTime.Now - since; var l = Selected();
                 SubText.Text = string.Format("{0:00}:{1:00}:{2:00}", (int)t.TotalHours, t.Minutes, t.Seconds) + (l != null ? " · " + l.Name : "") + (curTun ? " · TUN" : "");
-                if (xr != null && xr.HasExited) { Note("прокси остановился сам — выключаю"); Disconnect(); return; }
+                if (xr != null && xr.HasExited) { Note("прокси остановился сам — выключаю", "e"); Disconnect(); return; }
                 if (tick % 2 == 0 && W.IsVisible && W.WindowState != WindowState.Minimized) Stats();
             }
-            if (CurPage == PageSet && SetLogTab.IsChecked == true && tick % 2 == 0 && W.IsVisible) ShowLog();
+            if (CurPage == PageSet && SetLogTab.IsChecked == true && tick % 2 == 0 && W.IsVisible) ShowLog(true);
+            if (tick % 30 == 15 && !shot && Long("logv") > 0 && !LogvOn()) LogvSet(false);     // «Подробно на час» истёк — обратно warning
             if (DateTime.Now >= applyAt && !busy) { applyAt = DateTime.MaxValue; if (on) { Note("применяю изменения"); Restart(); } }
             if (tick % 60 == 30 && !shot && !updating)
             {
@@ -2405,7 +2407,7 @@ namespace NiiiiiiGame
         void ModeMenu(Button from)
         {
             var m = Menu(from, true);
-            var cur = Txt("mode", "sub");
+            var cur = Routing.Builtin(RouteCur()) ? Txt("mode", "sub") : "";
             foreach (var x in new[] { new[] { "sub", "По подписке", "ModeSub" }, new[] { "split", "Только заблокированное", "ModeSplit" }, new[] { "global", "Весь трафик", "ModeGlobal" } })
             {
                 var name = x[2]; var mi = Item(x[1], "", () => F<RadioButton>(name).IsChecked = true); mi.IsChecked = cur == x[0]; m.Items.Add(mi);
@@ -2450,28 +2452,484 @@ namespace NiiiiiiGame
         {
             try { var f = new FileInfo(P(name)); if (!f.Exists || f.Length < 512 * 1024) return; System.IO.File.Delete(P(name + ".1")); f.MoveTo(P(name + ".1")); } catch { }
         }
-        void Note(string s)
+        // ---------- журнал (1.2.0): записи программы с уровнем и источником + xray.log и access.log ядра ----------
+        // уровни: e «Ошибки», w «Важное», i «Всё», d «Отладка». Экран показывает без вырезания (журнал на ПК самого человека),
+        // «Скопировать» и «Поделиться» — через Routing.Mask: ссылки, ключи, адреса, почта, имена входов и хостов подписок
+        public class LogItem { public long T; public string Lv, Src, M; }
+        void Note(string s) { Note(s, "i"); }
+        void Note(string s, string lv)
         {
-            var line = DateTime.Now.ToString("HH:mm:ss") + "  " + s;
-            lock (Events) { Events.Add(line); if (Events.Count > 200) Events.RemoveAt(0); }
+            var now = DateTime.Now;
+            lock (Events) { Events.Add(new LogItem { T = Store.Now(), Lv = lv, Src = "app", M = s }); if (Events.Count > 500) Events.RemoveAt(0); }
             if (!shot) Rotate("app.log");
-            if (!shot) try { System.IO.File.AppendAllText(P("app.log"), DateTime.Now.ToString("dd.MM ") + line + Environment.NewLine, Encoding.UTF8); } catch { }
+            if (!shot) try { System.IO.File.AppendAllText(P("app.log"), now.ToString("dd.MM HH:mm:ss") + "  " + s + Environment.NewLine, Encoding.UTF8); } catch { }
         }
-        void ShowLog()
+        static readonly Dictionary<string, string> XLv = new Dictionary<string, string> { { "Error", "e" }, { "Warning", "w" }, { "Info", "i" }, { "Debug", "d" } };
+        static readonly Dictionary<string, int> LvN = new Dictionary<string, int> { { "e", 0 }, { "w", 1 }, { "i", 2 }, { "d", 3 } };
+        static readonly Regex XLine = new Regex(@"^([0-9]{4})/([0-9]{2})/([0-9]{2}) ([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]+)? (?:\[([A-Za-z]+)\] )?(.*)$");
+        string Tail(string name, int size)
         {
-            var sb = new StringBuilder(); lock (Events) foreach (var e in Events) sb.AppendLine(e);
-            if (sb.Length > 0) sb.AppendLine(); sb.AppendLine("— журнал ядра Xray —");
             try
             {
-                using (var f = new FileStream(P("xray.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var f = new FileStream(P(name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 {
-                    if (f.Length > 16000) f.Seek(-16000, SeekOrigin.End);
-                    var lines = new StreamReader(f, Encoding.UTF8).ReadToEnd().Split('\n');
-                    foreach (var ln in lines.Skip(Math.Max(0, lines.Length - 60))) sb.AppendLine(ln.TrimEnd());
+                    if (f.Length > size) f.Seek(-size, SeekOrigin.End);
+                    return new StreamReader(f, Encoding.UTF8).ReadToEnd();
                 }
             }
-            catch { sb.AppendLine("Журнал пуст"); }
-            var t = sb.ToString(); if (LogBox.Text != t) { LogBox.Text = t; LogBox.ScrollToEnd(); }
+            catch { return ""; }
+        }
+        /// <summary>записи программы и ядра (xray.log, access.log — последние 400 строк каждого) по времени, не больше 800</summary>
+        public List<LogItem> LogItems()
+        {
+            List<LogItem> r; lock (Events) r = new List<LogItem>(Events);
+            foreach (var name in new[] { "xray.log", "access.log" })
+            {
+                var ls = Tail(name, 128 * 1024).Split('\n');
+                foreach (var l in ls.Skip(Math.Max(0, ls.Length - 400)))
+                {
+                    var m = XLine.Match(l.TrimEnd('\r')); if (!m.Success) continue;
+                    long t; try { t = (long)(new DateTime(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value), int.Parse(m.Groups[4].Value), int.Parse(m.Groups[5].Value), int.Parse(m.Groups[6].Value), DateTimeKind.Local).ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds; } catch { continue; }
+                    string lv; if (!XLv.TryGetValue(m.Groups[7].Value, out lv)) lv = "i";
+                    r.Add(new LogItem { T = t, Lv = lv, Src = "core", M = m.Groups[8].Value });
+                }
+            }
+            r = r.OrderBy(x => x.T).ToList();      // устойчивая: записи одного времени — в прежнем порядке
+            return r.Skip(Math.Max(0, r.Count - 800)).ToList();
+        }
+        /// <summary>выборка для экрана: lv e|w|i|d — этот уровень и важнее; q — поиск по тексту без учёта регистра</summary>
+        public List<LogItem> LogPick(string lv, string q)
+        {
+            int lim; if (lv == null || !LvN.TryGetValue(lv, out lim)) lim = 2; q = (q ?? "").ToLowerInvariant();
+            return LogItems().Where(x => { int n; if (!LvN.TryGetValue(x.Lv ?? "", out n)) n = 2; return n <= lim && (q == "" || x.M.ToLowerInvariant().Contains(q)); }).ToList();
+        }
+        /// <summary>текст записей: «дд.ММ чч:мм:сс  уровень  программа|ядро  текст», как log_text эталона</summary>
+        public static string LogText(IEnumerable<LogItem> items)
+        {
+            var lvt = new Dictionary<string, string> { { "e", "ошибка" }, { "w", "важное" }, { "i", "инфо" }, { "d", "отладка" } };
+            var sb = new StringBuilder();
+            foreach (var x in items)
+            {
+                string t; if (!lvt.TryGetValue(x.Lv ?? "", out t)) t = "инфо";
+                if (sb.Length > 0) sb.Append('\n');
+                sb.Append(new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(x.T).ToLocalTime().ToString("dd.MM HH:mm:ss")).Append("  ").Append(t).Append("  ").Append(x.Src == "core" ? "ядро" : "программа").Append("  ").Append(x.M);
+            }
+            return sb.ToString();
+        }
+        /// <summary>имена для вырезания: адреса входов всех серверов и хосты подписок</summary>
+        public List<string> MaskHosts()
+        {
+            var r = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var sv in St.Srvs) foreach (var e in Store.Ends(sv)) { int k = e.LastIndexOf(':'); var h = (k > 0 ? e.Substring(0, k) : e).Trim('[', ']'); if (h != "") r.Add(h); }
+            foreach (var sb in St.Subs) { try { if (!string.IsNullOrEmpty(sb.Url)) r.Add(new Uri(sb.Url).Host); } catch { } }
+            return r.ToList();
+        }
+        /// <summary>«Скопировать»: выбранные записи текстом, с вырезанным (Routing.Mask)</summary>
+        public string LogCopy(string lv, string q) { return Routing.Mask(LogText(LogPick(lv, q)), MaskHosts()); }
+        [DllImport("shell32.dll")] static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
+        static string Downloads()
+        {
+            try
+            {
+                IntPtr p; if (SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0, IntPtr.Zero, out p) == 0)
+                { var d = Marshal.PtrToStringUni(p); Marshal.FreeCoTaskMem(p); if (Directory.Exists(d)) return d; }
+            }
+            catch { }
+            var h = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); var dl = System.IO.Path.Combine(h, "Downloads");
+            return Directory.Exists(dl) ? dl : h;
+        }
+        /// <summary>«Поделиться»: файл niiiiii-log-ггггММдд-ччмм.txt (с вырезанным) в «Загрузках», Проводник открывается на нём; ответ — путь файла</summary>
+        public string LogShare(string lv, string q)
+        {
+            var f = System.IO.Path.Combine(Downloads(), "niiiiii-log-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".txt");
+            System.IO.File.WriteAllText(f, LogCopy(lv, q) + "\n", new UTF8Encoding(false));
+            try { Process.Start("explorer.exe", "/select,\"" + f + "\""); } catch { }
+            Note("журнал сохранён: " + System.IO.Path.GetFileName(f));
+            return f;
+        }
+        /// <summary>уровень показа на текущем экране журнала (сегменты Ошибки/Важное/Всё/Отладка)</summary>
+        string LogLv() { var v = Txt("logLv", "i"); return LvN.ContainsKey(v) ? v : "i"; }
+        void ShowLog() { ShowLog(false); }
+        // auto: обновление раз в 2 с — не при «Паузе» и не пока человек прокрутил список вверх
+        void ShowLog(bool auto)
+        {
+            if (LogQ == null) return;
+            if (auto && (logPause || LogBox.VerticalOffset + LogBox.ViewportHeight < LogBox.ExtentHeight - 24)) { LogvHint(); return; }
+            var q = LogQ.Text.Trim(); var it = LogPick(LogLv(), q); var t = LogText(it.Skip(Math.Max(0, it.Count - 300)));
+            if (LogvOn()) t = "Подробный журнал до " + new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(Long("logv")).ToLocalTime().ToString("HH:mm") + "\n\n" + t;
+            if (it.Count == 0) t = q != "" ? "Ничего не найдено" : "Журнал пуст";
+            t = t.Replace("\n", Environment.NewLine);
+            if (LogBox.Text != t) { LogBox.Text = t; LogBox.ScrollToEnd(); }
+            LogvHint();
+        }
+
+        // ---------- экран «Маршруты» (1.2.0): карточки профилей, «Расширенные» (редактор своего профиля), импорт; журнал ----------
+        static readonly string[][] BinCards = {
+            new[] { "sub", "Как в подписке", "Российское напрямую, остальное через сервер, как задано подпиской." },
+            new[] { "blocked", "Заблокированное", "Через сервер только заблокированное, остальное напрямую." },
+            new[] { "all", "Весь трафик", "Всё через сервер, кроме домашней сети." } };
+        static readonly string[] ListKeys = { "Direct", "Proxy", "Block" };
+        static readonly string[] ListNames = { "Напрямую", "Через сервер", "Блокировать" };
+        static readonly Dictionary<string, string> OrdName = new Dictionary<string, string> { { "block", "Блокировать" }, { "direct", "Напрямую" }, { "proxy", "Через сервер" } };
+        StackPanel PfList; TextBox[] EdLists; TextBox LogQ; Button LogPauseBtn;
+        string edId, edSnap, edRem0 = "", edLoc0 = ""; Dictionary<string, object> edP; List<string> edOrd = new List<string> { "block", "proxy", "direct" }; bool logPause;
+
+        void WireRoutes()
+        {
+            PfList = F<StackPanel>("PfList"); LogQ = F<TextBox>("LogQ"); LogPauseBtn = F<Button>("LogPauseBtn");
+            EdLists = new[] { F<TextBox>("AdvDirSites"), F<TextBox>("AdvDirIp"), F<TextBox>("AdvPrxSites"), F<TextBox>("AdvPrxIp"), F<TextBox>("AdvBlkSites"), F<TextBox>("AdvBlkIp") };
+            F<Border>("AdvHead").MouseLeftButtonUp += (s, e) => AdvOpen(F<FrameworkElement>("AdvBody").Visibility != Visibility.Visible);
+            F<Button>("AdvNewBtn").Click += (s, e) => EdNew();
+            F<Button>("AdvSave").Click += (s, e) => EdSave();
+            F<Button>("AdvCopy").Click += (s, e) => EdCopy();
+            F<Button>("AdvDel").Click += (s, e) => EdDel();
+            F<Button>("GeoNowBtn").Click += (s, e) => EdGeo();
+            F<Button>("ImpGoBtn").Click += (s, e) => ImpGo();
+            F<Button>("ImpPasteBtn").Click += (s, e) => { try { if (Clipboard.ContainsText()) F<TextBox>("ImpTxt").Text = Clipboard.GetText().Trim(); else Toast2("В буфере нет текста", true); } catch { Toast2("Не удалось прочитать буфер", true); } };
+            // журнал
+            LogQ.TextChanged += (s, e) => ShowLog();
+            LogPauseBtn.Click += (s, e) => { logPause = !logPause; LogPauseBtn.Content = logPause ? "Продолжить" : "Пауза"; if (!logPause) ShowLog(); };
+            F<Button>("CopyLogBtn").Click += (s, e) =>
+            {
+                var t = LogCopy(LogLv(), LogQ.Text.Trim());     // с вырезанными ссылками, ключами, адресами
+                if (t == "") { Toast2("Журнал пуст", true); return; }
+                CopyTo(t, "Скопировано");
+            };
+            F<Button>("ShareLogBtn").Click += (s, e) =>
+            {
+                try { LogShare(LogLv(), LogQ.Text.Trim()); Toast2("Сохранено в Загрузки"); } catch (Exception x) { Toast2("Не удалось сохранить: " + x.Message, true); }
+            };
+            var lv = F<CheckBox>("OptLogv");
+            lv.Click += (s, e) => { LogvSet(lv.IsChecked == true); Toast2(LogvOn() ? "Подробный журнал включён на час" : "Подробный журнал выключен"); LogvHint(); };
+        }
+        void CopyTo(string text, string ok)
+        {
+            for (int i = 0; i < 2; i++) { try { Clipboard.SetText(text); Toast2(ok); return; } catch { Thread.Sleep(80); } }
+            Toast2("Не удалось скопировать", true);
+        }
+
+        List<object> MyList() { var l = Routing.AsList(Routing.Get(Route(), "my")); return l == null ? new List<object>() : l.Cast<object>().ToList(); }
+        static int ListCount(Dictionary<string, object> p)
+        {
+            int n = 0; foreach (var k in ListKeys) foreach (var t in new[] { "Sites", "Ip" }) { var l = Routing.AsList(Routing.Get(p, k + t)); if (l != null) n += l.Count; }
+            return n;
+        }
+        static string ListText2(Dictionary<string, object> p, string key)
+        {
+            var l = Routing.AsList(Routing.Get(p, key)); return l == null ? "" : string.Join("\r\n", l.Cast<object>().Select(x => Convert.ToString(x)));
+        }
+        static List<object> LinesFrom(string text)
+        {
+            return text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x != "").Cast<object>().ToList();
+        }
+        static string Plural(int n) { return n % 10 == 1 && n % 100 != 11 ? "правило" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "правила" : "правил"; }
+
+        void DrawRoutes() { DrawProfiles(); if (F<FrameworkElement>("AdvBody").Visibility == Visibility.Visible) DrawAdv(false); }
+        void DrawProfiles()
+        {
+            if (PfList == null) return;
+            var cur = RouteCur(); PfList.Children.Clear();
+            foreach (var c in BinCards) PfList.Children.Add(PfCard(c[0], c[1], c[2], cur == c[0]));
+            foreach (var x in MyList())
+            {
+                var d = x as Dictionary<string, object>; if (d == null) continue; var id = Routing.Str(d, "id"); int n = ListCount(d);
+                PfList.Children.Add(PfCard(id, Routing.Str(d, "Name", "Профиль"), "Свой профиль · " + n + " " + Plural(n), cur == id));
+            }
+        }
+        Border PfCard(string id, string name, string hint, bool sel)
+        {
+            var dot = new Grid { Width = 20, Height = 20, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+            dot.Children.Add(new System.Windows.Shapes.Ellipse { Stroke = sel ? Ui.Acc : Ui.Br("#55FFFFFF"), StrokeThickness = 2 });
+            if (sel) dot.Children.Add(new System.Windows.Shapes.Ellipse { Width = 10, Height = 10, Fill = Ui.Acc });
+            var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            tx.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, FontSize = 13.5, TextWrapping = TextWrapping.Wrap });
+            tx.Children.Add(new TextBlock { Text = hint, Foreground = Ui.Mut, FontSize = 12, TextWrapping = TextWrapping.Wrap, LineHeight = 16, Margin = new Thickness(0, 2, 0, 0) });
+            var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition());
+            Grid.SetColumn(tx, 1); g.Children.Add(dot); g.Children.Add(tx);
+            var b = new Border { Child = g, MinHeight = 52, Padding = new Thickness(14, 9, 14, 10), CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 0, 8), Cursor = Cursors.Hand,
+                BorderThickness = new Thickness(1.5), BorderBrush = sel ? Ui.Br("#9D8CFF") : Ui.Br("#14FFFFFF"), Background = sel ? Ui.Br("#267B6CF6") : Ui.Br("#0DFFFFFF") };
+            b.MouseLeftButtonUp += (s, e) => PfPick(id);
+            return b;
+        }
+        void PfPick(string id)
+        {
+            if (id == RouteCur()) return;
+            var r = new Dictionary<string, object>(Route()); r["cur"] = id; var err = SetRoute(r);
+            if (err != null) { Toast2(err, true); return; }
+            Toast2(on ? "Профиль выбран, подключение обновляется" : "Профиль выбран");
+        }
+
+        void AdvOpen(bool open)
+        {
+            F<FrameworkElement>("AdvBody").Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            ((RotateTransform)F<TextBlock>("AdvChev").RenderTransform).Angle = open ? 90 : 0;
+            if (open) DrawAdv(true);
+        }
+        void DrawAdv(bool force)
+        {
+            var cur = RouteCur(); var my = Routing.Builtin(cur) ? null : MyProfile(cur);
+            F<FrameworkElement>("AdvView").Visibility = my == null ? Visibility.Visible : Visibility.Collapsed;
+            F<FrameworkElement>("AdvEditor").Visibility = my == null ? Visibility.Collapsed : Visibility.Visible;
+            if (my == null) { edId = null; F<TextBlock>("AdvSum").Text = Summary(BaseOf(cur)); }
+            else if (force || edId != cur) EdLoad(my);
+        }
+        // основа встроенного профиля: профиль подписки (у «Заблокированного» — GlobalProxy false), без него — как в 1.1.20
+        Dictionary<string, object> BaseOf(string cur)
+        {
+            if (cur == "all") return new Dictionary<string, object> { { "GlobalProxy", "true" } };
+            var sr = SubRoute(); var p = sr != null ? (Dictionary<string, object>)Routing.Copy(sr) : Routing.Blocked();
+            p.Remove("Name"); p.Remove("id"); if (cur == "blocked") p["GlobalProxy"] = "false";
+            return p;
+        }
+        static string Short(object l)
+        {
+            var a = Routing.AsList(l); if (a == null || a.Count == 0) return "";
+            var s = string.Join(", ", a.Cast<object>().Take(6).Select(x => Convert.ToString(x)));
+            return a.Count > 6 ? s + " … ещё " + (a.Count - 6) : s;
+        }
+        string Summary(Dictionary<string, object> p)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < 3; i++)
+            {
+                var a = Short(Routing.Get(p, ListKeys[i] + "Sites")); var b = Short(Routing.Get(p, ListKeys[i] + "Ip")); if (a == "" && b == "") continue;
+                if (sb.Length > 0) sb.Append("\n\n"); sb.Append(ListNames[i]); if (a != "") sb.Append("\nСайты: " + a); if (b != "") sb.Append("\nIP: " + b);
+            }
+            if (sb.Length == 0) sb.Append("Списков нет.");
+            sb.Append("\n\nОстальное: " + (Routing.Str(p, "GlobalProxy", "false").ToLowerInvariant() == "true" ? "через сервер" : "напрямую"));
+            return sb.ToString();
+        }
+        static string DnsTxt(Dictionary<string, object> p, string w)
+        {
+            var d = Routing.Str(p, w + "DNSDomain"); var ip = Routing.Str(p, w + "DNSIP"); var ty = Routing.Str(p, w + "DNSType").ToUpperInvariant();
+            return ty == "DOH" ? d : ty == "DOU" ? ip : ip != "" ? ip : d;
+        }
+        static void SetDns(Dictionary<string, object> q, string w, string v, string v0)
+        {
+            v = v.Trim(); if (v == v0.Trim()) return;
+            foreach (var s in new[] { "Type", "Domain", "IP" }) q.Remove(w + "DNS" + s);
+            if (v == "") return;
+            if (v.ToLowerInvariant().StartsWith("https://", StringComparison.Ordinal)) { q[w + "DNSType"] = "DoH"; q[w + "DNSDomain"] = v; } else { q[w + "DNSType"] = "DoU"; q[w + "DNSIP"] = v; }
+        }
+        string EdState()
+        {
+            return string.Join("\u0001", new[] { F<TextBox>("AdvName").Text }.Concat(EdLists.Select(x => x.Text)).Concat(new[] { F<RadioButton>("GpProxy").IsChecked == true ? "1" : "0", F<TextBox>("AdvDnsRem").Text,
+                F<TextBox>("AdvDnsLoc").Text, string.Join("-", edOrd), F<TextBox>("AdvGeoIp").Text, F<TextBox>("AdvGeoSite").Text }));
+        }
+        bool EdDirty() { return edId != null && EdState() != edSnap; }
+        void EdLoad(Dictionary<string, object> p)
+        {
+            edId = Routing.Str(p, "id"); edP = p; F<TextBox>("AdvName").Text = Routing.Str(p, "Name");
+            for (int i = 0; i < 3; i++) { EdLists[i * 2].Text = ListText2(p, ListKeys[i] + "Sites"); EdLists[i * 2 + 1].Text = ListText2(p, ListKeys[i] + "Ip"); }
+            bool gp = Routing.Str(p, "GlobalProxy", "false").ToLowerInvariant() == "true"; F<RadioButton>("GpProxy").IsChecked = gp; F<RadioButton>("GpDirect").IsChecked = !gp;
+            edRem0 = DnsTxt(p, "Remote"); edLoc0 = DnsTxt(p, "Domestic"); F<TextBox>("AdvDnsRem").Text = edRem0; F<TextBox>("AdvDnsLoc").Text = edLoc0;
+            edOrd = Routing.Order(p).Split('-').ToList(); DrawOrd();
+            F<TextBox>("AdvGeoIp").Text = Routing.Str(p, "Geoipurl"); F<TextBox>("AdvGeoSite").Text = Routing.Str(p, "Geositeurl");
+            GeoLineUpd(); edSnap = EdState();
+        }
+        void DrawOrd()
+        {
+            var host = F<StackPanel>("OrdList"); host.Children.Clear();
+            for (int i = 0; i < edOrd.Count; i++)
+            {
+                int k = i; var g = new Grid { MinHeight = 44 };
+                g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                g.Children.Add(new TextBlock { Text = (i + 1) + ". " + OrdName[edOrd[i]], VerticalAlignment = VerticalAlignment.Center, FontSize = 13.5 });
+                var up = new Button { Style = (Style)W.FindResource("Ico40"), Content = "\uE70E", ToolTip = "Выше", IsEnabled = i > 0 }; Grid.SetColumn(up, 1);
+                var dn = new Button { Style = (Style)W.FindResource("Ico40"), Content = "\uE70D", ToolTip = "Ниже", IsEnabled = i < edOrd.Count - 1 }; Grid.SetColumn(dn, 2);
+                up.Click += (s, e) => { var t = edOrd[k]; edOrd[k] = edOrd[k - 1]; edOrd[k - 1] = t; DrawOrd(); };
+                dn.Click += (s, e) => { var t = edOrd[k]; edOrd[k] = edOrd[k + 1]; edOrd[k + 1] = t; DrawOrd(); };
+                g.Children.Add(up); g.Children.Add(dn);
+                host.Children.Add(new Border { BorderBrush = Ui.Br("#12FFFFFF"), BorderThickness = new Thickness(0, i == 0 ? 0 : 1, 0, 0), Child = g });
+            }
+        }
+        void GeoLineUpd()
+        {
+            bool own; long t = GeoInfo(out own);
+            F<TextBlock>("GeoLine").Text = t > 0 ? "Базы обновлены " + new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(t).ToLocalTime().ToString("d MMMM, HH:mm", new System.Globalization.CultureInfo("ru-RU")) : "Базы: встроенные";
+        }
+        Dictionary<string, object> EdBuild()
+        {
+            var q = new Dictionary<string, object>(edP);
+            var nm = F<TextBox>("AdvName").Text.Trim(); if (nm.Length > 40) nm = nm.Substring(0, 40); q["Name"] = nm == "" ? "Мой профиль" : nm;
+            q["GlobalProxy"] = F<RadioButton>("GpProxy").IsChecked == true ? "true" : "false";
+            var o = string.Join("-", edOrd); if (q.ContainsKey("RouteOrder") || o != Routing.DefOrder) q["RouteOrder"] = o;
+            for (int i = 0; i < 6; i++)
+            {
+                var key = ListKeys[i / 2] + (i % 2 == 0 ? "Sites" : "Ip"); var v = LinesFrom(EdLists[i].Text);
+                if (v.Count > 0 || q.ContainsKey(key)) q[key] = v;
+            }
+            SetDns(q, "Remote", F<TextBox>("AdvDnsRem").Text, edRem0); SetDns(q, "Domestic", F<TextBox>("AdvDnsLoc").Text, edLoc0);
+            foreach (var kv in new[] { new[] { "AdvGeoIp", "Geoipurl" }, new[] { "AdvGeoSite", "Geositeurl" } }) { var v = F<TextBox>(kv[0]).Text.Trim(); if (v != "") q[kv[1]] = v; else q.Remove(kv[1]); }
+            q["id"] = edId; return q;
+        }
+        // непонятные строки списков: «Через сервер · Сайты, строка 3» (они пропускаются)
+        string BadLines()
+        {
+            var bad = new List<string>();
+            for (int i = 0; i < 6; i++)
+            {
+                var dom = new List<string>(); var ip = new List<string>(); var nb = new List<int>(); Routing.Split(EdLists[i].Text, dom, ip, nb);
+                foreach (var n in nb.Take(3)) bad.Add(ListNames[i / 2] + " · " + (i % 2 == 0 ? "Сайты" : "IP") + ", строка " + n);
+            }
+            return bad.Count == 0 ? "" : string.Join("; ", bad.Take(3));
+        }
+        void EdNew()
+        {
+            var cur = RouteCur(); var b = BaseOf(cur); var my = MyList();
+            const string A = "abcdefghijklmnopqrstuvwxyz0123456789"; var rnd = new Random(); string id;
+            do { id = ""; for (int i = 0; i < 8; i++) id += A[rnd.Next(A.Length)]; } while (my.Any(x => Routing.Str(x, "id") == id));
+            string nm = "Мой профиль"; int k = 2; while (my.Any(x => Routing.Str(x, "Name") == nm)) nm = "Мой профиль " + k++;
+            b["id"] = id; b["Name"] = nm; my.Add(b);
+            var r = new Dictionary<string, object> { { "cur", id }, { "my", my } }; var err = SetRoute(r);
+            if (err != null) { Toast2(err, true); return; }
+            edId = null; DrawProfiles(); DrawAdv(true); Toast2("Создан профиль «" + nm + "»");
+        }
+        void EdSave()
+        {
+            if (edId == null) return;
+            var q = EdBuild();
+            foreach (var k in new[] { "Geoipurl", "Geositeurl" }) { var u = Routing.Str(q, k); if (u != "" && !u.ToLowerInvariant().StartsWith("https://", StringComparison.Ordinal)) { Toast2("Адрес баз должен начинаться с https://", true); return; } }
+            var bad = BadLines(); var id = edId;
+            var my = MyList().Select(x => Routing.Eq(Routing.Get(x as Dictionary<string, object>, "id"), id) ? (object)q : x).ToList();
+            var r = new Dictionary<string, object> { { "cur", RouteCur() }, { "my", my } }; var err = SetRoute(r);
+            if (err != null) { Toast2(err, true); return; }
+            edId = null; DrawProfiles(); DrawAdv(true);
+            if (bad != "") Toast2("Сохранено. Не понято и пропущено: " + bad, true); else Toast2(on ? "Сохранено, подключение обновляется" : "Сохранено");
+        }
+        void EdCopy()
+        {
+            if (edId == null) return;
+            if (EdDirty()) { Toast2("Сначала сохраните изменения", true); return; }
+            var link = RouteExport(edId); if (link == null) { Toast2("Не удалось получить ссылку", true); return; }
+            CopyTo(link, "Ссылка скопирована");
+        }
+        void EdDel()
+        {
+            if (edId == null) return;
+            var p = MyProfile(edId); if (p == null) return; var id = edId;
+            if (MessageBox.Show(W, "Удалить профиль «" + Routing.Str(p, "Name", "Профиль") + "»?", "Niiiiii Connect", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            var r = new Dictionary<string, object> { { "cur", "sub" }, { "my", MyList().Where(x => !Routing.Eq(Routing.Get(x as Dictionary<string, object>, "id"), id)).ToList() } }; var err = SetRoute(r);
+            if (err != null) { Toast2(err, true); return; }
+            edId = null; DrawProfiles(); DrawAdv(true); Toast2("Профиль удалён");
+        }
+        async void EdGeo()
+        {
+            if (edId == null) return;
+            if (EdDirty()) { Toast2("Сначала сохраните изменения", true); return; }
+            bool own; GeoInfo(out own); if (!own) { Toast2("Впишите адреса баз и сохраните профиль", true); return; }
+            Toast2("Скачиваю базы…"); var e = await GeoNow();
+            if (e != null) Toast2(e, true); else { GeoLineUpd(); Toast2("Базы обновлены"); }
+        }
+        void ImpGo()
+        {
+            var box = F<TextBox>("ImpTxt"); var t = box.Text.Trim();
+            if (t == "") { Toast2("Вставьте ссылку или JSON", true); return; }
+            string err; var p = RouteImport(t, out err); if (p == null) { Toast2(err ?? "Не похоже на профиль маршрутизации", true); return; }
+            var my = MyList(); string nm = Routing.Str(p, "Name", "Профиль"), id = null;
+            var ex = my.FirstOrDefault(x => Routing.Str(x, "Name") == nm);
+            if (ex != null)
+            {
+                if (MessageBox.Show(W, "Профиль «" + nm + "» уже есть. Заменить?", "Niiiiii Connect", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                id = Routing.Str(ex, "id"); p["id"] = id; my = my.Select(x => Routing.Str(x, "id") == id ? (object)p : x).ToList();
+            }
+            else
+            {
+                const string A = "abcdefghijklmnopqrstuvwxyz0123456789"; var rnd = new Random();
+                do { id = ""; for (int i = 0; i < 8; i++) id += A[rnd.Next(A.Length)]; } while (my.Any(x => Routing.Str(x, "id") == id));
+                p["id"] = id; my.Add(p);
+            }
+            var r = new Dictionary<string, object> { { "cur", id }, { "my", my } }; var e2 = SetRoute(r);
+            if (e2 != null) { Toast2(e2, true); return; }
+            box.Text = ""; edId = null; DrawProfiles(); DrawAdv(true); Toast2(ex != null ? "Профиль заменён" : "Профиль добавлен");
+        }
+
+        // «Подробно на час»: подпись выключателя и сколько осталось
+        void LogvHint()
+        {
+            var c = F<CheckBox>("OptLogv"); bool v = LogvOn(); c.IsChecked = v;
+            c.Tag = v ? "Включено, ещё " + Math.Max(1, (int)Math.Ceiling((Long("logv") - Store.Now()) / 60000.0)) + " мин" : "Ядро пишет больше записей, само выключится через час.";
+        }
+
+        // ---------- «Подробно на час»: logv в settings.json — конец (мс), 0 — выключен ----------
+        long Long(string k) { long v; return long.TryParse(Str(S, k).Trim(), out v) ? v : 0; }
+        /// <summary>подробный журнал включён и не истёк</summary>
+        public bool LogvOn() { return Long("logv") > Store.Now(); }
+        /// <summary>конец подробного журнала, мс с 1970 (0 — выключен)</summary>
+        public long LogvEnd() { return LogvOn() ? Long("logv") : 0; }
+        /// <summary>включить на час (ядро debug и журнал соединений access.log) или выключить; при подключении ядро перезапускается (перерыв около секунды)</summary>
+        public void LogvSet(bool v)
+        {
+            S["logv"] = v ? Store.Now() + 3600 * 1000L : 0L; SaveSettings();
+            Note("подробный журнал " + (v ? "включён на час" : "выключен") + (on ? ", ядро перезапускается" : ""), "w");
+            ApplySoon();
+        }
+        // уровень ядра: debug в подробном режиме, иначе warning (заданный в 1.1.x «log» сохраняется, пока не сброшен)
+        string CoreLevel() { if (LogvOn()) return "debug"; var v = Txt("log", "warning"); return v == "error" || v == "info" || v == "debug" ? v : "warning"; }
+
+        // ---------- маршруты (1.2.0): route {cur, my} в settings.json; mode пишется дальше для отката на 1.1.x ----------
+        /// <summary>выбранный набор: cur (sub, blocked, all или id своего профиля) и my (свои профили)</summary>
+        public Dictionary<string, object> Route() { var r = S.ContainsKey("route") ? S["route"] as Dictionary<string, object> : null; return r ?? Store.DefRoute(); }
+        public string RouteCur() { var c = Routing.Str(Route(), "cur"); return c == "" ? "sub" : c; }
+        /// <summary>свой профиль по id или null</summary>
+        public Dictionary<string, object> MyProfile(string id)
+        {
+            var l = Routing.AsList(Routing.Get(Route(), "my")); if (l == null) return null;
+            foreach (var x in l) { var d = x as Dictionary<string, object>; if (d != null && Routing.Eq(Routing.Get(d, "id"), id)) return d; }
+            return null;
+        }
+        // перенос при первом запуске 1.2.0: mode и «Расширенные» (ds, dnsRemote, dnsLocal) -> route; заданные DNS и domainStrategy — в свой профиль «Мои настройки»
+        void RouteInit()
+        {
+            if (Long("logv") > 0 && !LogvOn()) { S["logv"] = 0L; SaveSettings(); }       // истёк, пока программа была закрыта
+            if (S.ContainsKey("route") && S["route"] is Dictionary<string, object>) return;
+            var inp = new Dictionary<string, object> { { "mode", Txt("mode", "sub") }, { "ds", Str(S, "ds") }, { "dnsRemote", Str(S, "dnsRemote") }, { "dnsLocal", Str(S, "dnsLocal") }, { "sub", SubRoute() } };
+            S["route"] = Routing.Migrate(inp); SaveSettings();
+            Note("маршруты 1.2.0: " + (RouteCur() == "mine" ? "свои DNS и порядок разрешения имён перенесены в профиль «Мои настройки»" : "выбран встроенный профиль " + RouteCur()), "w");
+        }
+        // старые переключатели (до нового экрана): sub/split/global -> встроенный профиль
+        void CurFromMode(string mode)
+        {
+            var r = new Dictionary<string, object>(Route()); r["cur"] = mode == "split" ? "blocked" : mode == "global" ? "all" : "sub"; S["route"] = r;
+        }
+        /// <summary>сохранить route с экрана: свои профили проверяются как импорт (до 20); null — сохранено (при подключении — переподключение), иначе текст ошибки</summary>
+        public string SetRoute(Dictionary<string, object> route)
+        {
+            string err; var r = Routing.Check(route, out err); if (r == null) return err;
+            S["route"] = r; var c = (string)r["cur"];
+            S["mode"] = c == "blocked" ? "split" : c == "all" ? "global" : "sub";      // для отката на 1.1.x
+            SaveSettings(); Note("маршруты: " + c); loading = true; foreach (var a in reloadUi) a(); loading = false; ShowModeHint(); ApplySoon();
+            return null;
+        }
+        /// <summary>импорт профиля (ссылка incy://, happ://, base64 или JSON): профиль без id или null и err — текст для человека</summary>
+        public Dictionary<string, object> RouteImport(string text, out string err)
+        {
+            string code; var p = Routing.Import(text, out code); err = code == null ? null : Routing.Err(code); return p;
+        }
+        /// <summary>«Скопировать ссылку» своего профиля: incy://routing/add/…; null — нет такого</summary>
+        public string RouteExport(string id) { var p = MyProfile(id); return p != null ? Routing.Export(p) : null; }
+        /// <summary>профиль маршрутизации первой подписки, где он есть (основа для «Изменить» у встроенных), или null</summary>
+        public Dictionary<string, object> SubRoute()
+        {
+            var raw = St.Subs.Where(x => !string.IsNullOrEmpty(x.Routing)).Select(x => x.Routing).FirstOrDefault(); if (raw == null) return null;
+            string e; return Routing.Import(raw, out e);
+        }
+        /// <summary>профиль, по которому сейчас идут правила выбранного сервера (из него — адреса баз)</summary>
+        public Dictionary<string, object> CurProfile()
+        {
+            var l = Selected(); var sv = l != null ? St.Srvs.FirstOrDefault(x => x.Key == l.Key) : St.Srvs.FirstOrDefault();
+            return St.CurProf(sv, Route());
+        }
+        /// <summary>базы списков для экрана: own — у профиля свои адреса баз; ответ — когда скачаны (мс, 0 — встроенные или ещё нет)</summary>
+        public long GeoInfo(out bool own) { return St.GeoTime(CurProfile(), out own); }
+        /// <summary>«Обновить сейчас»: скачать базы выбранного профиля (через подключение, если оно есть); null — успех или у профиля нет баз, иначе текст ошибки</summary>
+        public async Task<string> GeoNow()
+        {
+            var pr = CurProfile(); IWebProxy px = on ? new WebProxy("127.0.0.1", curHttp) : null; bool got = false;
+            var e = await Task.Run(() => St.FetchGeo(pr, px, true, out got));
+            Note(e != null ? "базы списков: " + e : got ? "базы списков обновлены" : "у профиля нет своих баз", e != null ? "e" : "i");
+            if (e == null && got) ApplySoon();
+            return e;
         }
 
         // ---------- настройки, состояние, автозапуск ----------
@@ -2487,7 +2945,8 @@ namespace NiiiiiiGame
         {
             var o = new Opt { Socks = Int("socks", 10870), Http = Int("http", 10871), Lan = Flag("lan", false), Sniff = Flag("sniff", true), Mux = Flag("mux", false), MuxN = Int("muxN", 8),
                 Frag = Flag("frag", false), Mode = Txt("mode", "sub"), Ds = Txt("ds", "sub"), DnsRemote = Str(S, "dnsRemote"), DnsLocal = Str(S, "dnsLocal"),
-                FragLen = Txt("fragLen", "100-200"), FragInt = Txt("fragInt", "10-20"), Log = Txt("log", "warning"), LogFile = P("xray.log") };
+                FragLen = Txt("fragLen", "100-200"), FragInt = Txt("fragInt", "10-20"), Log = CoreLevel(), LogFile = P("xray.log"),
+                Access = LogvOn() ? P("access.log") : "none", Route = Route() };
             o.Api = 10872; while (o.Api == o.Socks || o.Api == o.Http) o.Api++;
             o.Tun = Tun && Admin;
             if (Flag("games", true)) o.Games = GameDirs();
@@ -2501,15 +2960,13 @@ namespace NiiiiiiGame
             Func<string, bool> port = v => { int p; return int.TryParse(v, out p) && p >= 1025 && p <= 65535; };
             Func<string, bool> range = v => Regex.IsMatch(v, @"^\d{1,4}(-\d{1,4})?$");
             Func<string, bool> num = v => { int n; return int.TryParse(v, out n) && n >= 0 && n <= 1024; };
-            Func<string, bool> dns = v => Regex.IsMatch(v, @"^(https://\S+|tcp://\S+|[0-9a-fA-F.:]+|localhost)$");
             Sw("OptLan", "lan", false, true); Sw("OptSniff", "sniff", true, true); Sw("OptFrag", "frag", false, true); Sw("OptMux", "mux", false, true);
             Sw("OptSubStart", "substart", true, false); Sw("OptInsecure", "insecure", false, false);
-            Tx("SetSocks", "socks", port, true); Tx("SetHttp", "http", port, true); Tx("SetDnsRemote", "dnsRemote", dns, true); Tx("SetDnsLocal", "dnsLocal", dns, true);
+            Tx("SetSocks", "socks", port, true); Tx("SetHttp", "http", port, true); 
             Tx("SetFragLen", "fragLen", range, true); Tx("SetFragInt", "fragInt", range, true); Tx("SetMuxN", "muxN", v => num(v) && v != "0", true);
             Tx("SetBypass", "bypass", v => v.Length < 2000, true); Tx("SetSubHours", "subHours", num, false); Tx("SetUa", "ua", v => v.Length < 300, false);
-            Seg("ds", new[] { "DsSub", "DsAsIs", "DsIp", "DsDemand" }, new[] { "sub", "AsIs", "IPIfNonMatch", "IPOnDemand" }, "sub", true);
             Seg("hwid", new[] { "HwIncy", "HwOwn", "HwOff" }, new[] { "incy", "own", "off" }, "incy", false);
-            Seg("log", new[] { "LogErr", "LogWarn", "LogInfo", "LogDebug" }, new[] { "error", "warning", "info", "debug" }, "warning", true);
+            Seg("logLv", new[] { "LogErr", "LogWarn", "LogInfo", "LogDebug" }, new[] { "e", "w", "i", "d" }, "i", false);     // 1.2.0: что показывать в журнале (ядро — warning, «Подробно на час» — debug)
             Seg("mode", new[] { "ModeSub", "ModeSplit", "ModeGlobal" }, new[] { "sub", "split", "global" }, "sub", true);
             F<Button>("ResetBtn").Click += (s, e) =>
             {
@@ -2538,15 +2995,16 @@ namespace NiiiiiiGame
         }
         void Seg(string key, string[] names, string[] vals, string def, bool restart)
         {
-            Action load = () => { var v = Txt(key, def); for (int i = 0; i < names.Length; i++) F<RadioButton>(names[i]).IsChecked = vals[i] == v; };
+            Action load = () => { var v = key == "mode" && !Routing.Builtin(RouteCur()) ? "" : Txt(key, def); for (int i = 0; i < names.Length; i++) F<RadioButton>(names[i]).IsChecked = vals[i] == v; };     // свой профиль — ни один не выбран
             load(); reloadUi.Add(load);
             for (int i = 0; i < names.Length; i++)
             {
                 var val = vals[i];
                 F<RadioButton>(names[i]).Checked += (s, e) =>
                 {
-                    if (loading || Txt(key, def) == val) return;
-                    S[key] = val; SaveSettings(); Note("настройка " + key + ": " + val); if (key == "mode") ShowModeHint(); if (restart) ApplySoon();
+                    if (loading || Txt(key, def) == val && (key != "mode" || Routing.Builtin(RouteCur()))) return;
+                    S[key] = val; if (key == "mode") CurFromMode(val);      // 1.2.0: до нового экрана «Маршруты» переключатели выбирают встроенный профиль
+                    SaveSettings(); Note("настройка " + key + ": " + val); if (key == "mode") ShowModeHint(); if (key == "logLv") ShowLog(); if (restart) ApplySoon();
                 };
             }
         }
@@ -2607,6 +3065,27 @@ namespace NiiiiiiGame
             if (tab == 7) { RtAppsTab.IsChecked = true; if (Array.IndexOf(Args, "--apps") >= 0) ShowApps(new[] { @"C:\Windows\System32\curl.exe", @"C:\Windows\notepad.exe", Exe }.Select((f, i) => new AppRule { Path = f, Name = AppName(f), Mode = new[] { "proxy", "direct", "block" }[i] }).ToList()); }
             if (tab > 0) Go(new[] { PageMain, PageLines, PageSubs, PageLists, PageSet, PageSet, PageSet, PageLists }[tab]);
             if (tab == 5) SetNetTab.IsChecked = true; if (tab == 6) SetLogTab.IsChecked = true;
+            // экраны 1.2.0: --adv раскрывает «Расширенные», --own — со своим учебным профилем (не сохраняется), --scroll N — прокрутка маршрутов вниз на N px,
+            // --logdemo — учебные записи журнала, --logq текст — поиск, --logv — «Подробно на час», --pause, --h N — высота окна
+            if (Array.IndexOf(Args, "--own") >= 0)
+            {
+                var my = new Dictionary<string, object> { { "id", "demo1" }, { "Name", "Мой профиль" }, { "GlobalProxy", "false" }, { "DirectSites", new List<object> { "sber.ru", "geosite:category-ru" } },
+                    { "ProxySites", new List<object> { "youtube.com", "geosite:openai" } }, { "ProxyIp", new List<object> { "91.108.4.0/22" } }, { "BlockSites", new List<object> { "ads.example.com" } },
+                    { "RemoteDNSType", "DoH" }, { "RemoteDNSDomain", "https://1.1.1.1/dns-query" }, { "DomesticDNSType", "DoU" }, { "DomesticDNSIP", "77.88.8.8" }, { "Geoipurl", "https://example.com/geoip.dat" } };
+                SetRoute(new Dictionary<string, object> { { "cur", "demo1" }, { "my", new List<object> { my, new Dictionary<string, object> { { "id", "demo2" }, { "Name", "Для игр" }, { "GlobalProxy", "true" } } } } });
+            }
+            if (Array.IndexOf(Args, "--adv") >= 0 || Array.IndexOf(Args, "--own") >= 0) AdvOpen(true);
+            if (Array.IndexOf(Args, "--logdemo") >= 0)
+            {
+                Note("подключено: Польша", "i"); Note("ядро запущено, порт 10870", "i"); Note("обновление подписки: 3 сервера", "i"); Note("профиль маршрутов: Мой профиль", "w");
+                Note("базы списков: не удалось скачать (тайм-аут)", "e"); Note("правила: строка 3 не понята [ссылка]", "w"); Note("проверка конфига: ок", "d");
+                LogItems(); ShowLog();
+            }
+            if (Array.IndexOf(Args, "--logv") >= 0) { LogvSet(true); ShowLog(); }
+            if (Array.IndexOf(Args, "--pause") >= 0) { LogPauseBtn.Content = "Продолжить"; logPause = true; }
+            int lq = Array.IndexOf(Args, "--logq"); if (lq >= 0) LogQ.Text = Args[lq + 1];
+            int hn = Array.IndexOf(Args, "--h"); if (hn >= 0) { W.Height = int.Parse(Args[hn + 1]); W.UpdateLayout(); }
+            int scr = Array.IndexOf(Args, "--scroll"); if (scr >= 0) { await Task.Delay(200); W.UpdateLayout(); ((ScrollViewer)F<ScrollViewer>("RtSitesPane")).ScrollToVerticalOffset(int.Parse(Args[scr + 1])); }
             if (Array.IndexOf(Args, "--demo") >= 0)
             {
                 discordOn = true; on = true; since = DateTime.Now.AddSeconds(-754); SetOn(); SubText.Text = "00:12:34 · " + (Selected() != null ? Selected().Name : "");

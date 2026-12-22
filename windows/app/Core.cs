@@ -4,6 +4,8 @@
 // Заголовки как у Happ/INCY: profile-title, subscription-userinfo, profile-update-interval, routing (happ://routing/…/base64 профиля),
 // support-url, profile-web-page-url, announce. HWID по умолчанию тот же, что у INCY (%APPDATA%\incy\hwid): кабинет отдаёт тот же ключ устройства.
 // Базы geoip/geosite профиля маршрутизации — в geo\<хэш адресов>\ (XRAY_LOCATION_ASSET), без профиля — базы из папки программы.
+// 1.2.0: правила, DNS и domainStrategy собирает Routing.Route (Routing.cs, общий с Linux/macOS и Android, примеры tests/routing/*.json);
+// профиль — выбранный route.cur из settings.json («Как в подписке», «Заблокированное», «Весь трафик» или свой). Входы, TUN, mux, fragment — здесь.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -31,7 +33,8 @@ namespace NiiiiiiGame
         public long Total { get; set; }
         public long Expire { get; set; }
         public int Count { get; set; }
-        public string Routing { get; set; }
+        public string Routing { get; set; }      // профиль маршрутизации подписки: JSON после Routing.Import
+        public int GeoH { get; set; }            // 1.2.0: заголовок routing-geo-update-interval, часы (0 — 72)
         public string Web { get; set; }
         public string Support { get; set; }
         public string Announce { get; set; }
@@ -69,7 +72,10 @@ namespace NiiiiiiGame
         public int Socks = 10870, Http = 10871, Api = 10872, MuxN = 8;
         public bool Lan, Sniff = true, Mux, Frag, Tun;
         public List<string> Games = new List<string>();   // папки игр (Steam, Epic…): всё, что запущено оттуда, — напрямую
-        public string Mode = "sub", Ds = "sub", DnsRemote = "", DnsLocal = "", FragLen = "100-200", FragInt = "10-20", Log = "warning", LogFile = "";
+        public string Mode = "sub", Ds = "sub", DnsRemote = "", DnsLocal = "", FragLen = "100-200", FragInt = "10-20", Log = "warning", LogFile = "", Access = "none";
+        // 1.2.0: route {cur, my} из settings.json; Cur — вместо route.cur (замер задержки — "all"). Mode, Ds, DnsRemote, DnsLocal в Build больше не действуют:
+        // «Расширенные» DNS и domainStrategy один раз переносятся в свой профиль «Мои настройки» (Routing.Migrate)
+        public Dictionary<string, object> Route; public string Cur;
     }
 
     class Store
@@ -169,9 +175,10 @@ namespace NiiiiiiGame
             }
             int hours; if (int.TryParse((h["profile-update-interval"] ?? "").Trim(), out hours)) s.Hours = hours;
             s.Web = h["profile-web-page-url"] ?? ""; s.Support = h["support-url"] ?? ""; s.Announce = Hdr(h, "announce");
+            // 1.2.0: заголовок по INCY — ссылка incy://, happ://, ://routing/… или голый base64; не профиль — прежний остаётся
             var ro = h["routing"] ?? "";
-            var m = Regex.Match(ro, @"happ://routing/\w+/([A-Za-z0-9+/=_-]+)");
-            if (m.Success) { try { var js = Encoding.UTF8.GetString(B64(m.Groups[1].Value)); J.DeserializeObject(js); s.Routing = js; } catch { } }
+            if (ro.Trim() != "") { string re; var pr = NiiiiiiGame.Routing.Import(ro, out re); if (pr != null) s.Routing = NiiiiiiGame.Routing.ToJson(pr, false); }
+            var gh = Hdr(h, "routing-geo-update-interval"); int ghv; if (Regex.IsMatch(gh, "^[0-9]+$") && int.TryParse(gh, out ghv)) s.GeoH = ghv;
             lock (this) { Srvs.RemoveAll(x => x.Sub == s.Id); Srvs.AddRange(list); }
             s.Count = list.Count; s.Updated = Now(); s.Error = ""; return null;
         }
@@ -384,65 +391,98 @@ namespace NiiiiiiGame
         static string Q(Dictionary<string, string> q, string k, string def) { string v; return q.TryGetValue(k, out v) && v != null ? v : def; }
         static int Port(string s) { int p; return int.TryParse(s.Trim(), out p) ? p : 443; }
 
-        // ---------- профиль маршрутизации подписки (формат Happ) ----------
+        // ---------- профиль маршрутизации подписки (формат INCY/Happ) ----------
+        // профиль подписки сервера, иначе первый в подписках; проверяется как импорт (сохранённое 1.1.x — сырой JSON заголовка)
         public D Profile(Srv sv)
         {
-            var s = Get(sv.Sub);
+            var s = sv != null ? Get(sv.Sub) : null;
             var raw = s != null && !string.IsNullOrEmpty(s.Routing) ? s.Routing : Subs.Where(x => !string.IsNullOrEmpty(x.Routing)).Select(x => x.Routing).FirstOrDefault();
             if (raw == null) return null;
-            try { return J.DeserializeObject(raw) as D; } catch { return null; }
+            string e; return NiiiiiiGame.Routing.Import(raw, out e);
         }
-        // папка баз geoip/geosite для профиля: geo\<хэш>; пока не скачаны — папка программы
+        public static Dictionary<string, object> DefRoute() { return new D { { "cur", "sub" }, { "my", new List<object>() } }; }
+        // профиль, по которому идут правила сервера при выбранном route (как cur_prof эталона): из него берутся адреса баз; null — без профиля
+        public D CurProf(Srv sv, Dictionary<string, object> route, string cur = null)
+        {
+            var rs = route ?? DefRoute(); string kind; bool mine;
+            return NiiiiiiGame.Routing.Pick(new D { { "cur", cur ?? (object)NiiiiiiGame.Routing.Get(rs, "cur") }, { "my", NiiiiiiGame.Routing.Get(rs, "my") }, { "sub", Profile(sv) },
+                { "json", sv != null && !string.IsNullOrEmpty(sv.Json) } }, out kind, out mine);
+        }
+        // папка баз профиля geo\<хэш адресов>; "" — у профиля нет своих адресов баз
+        string GeoPath(D prof)
+        {
+            string gi = NiiiiiiGame.Routing.Doh(NiiiiiiGame.Routing.Str(prof, "Geoipurl")), gs = NiiiiiiGame.Routing.Doh(NiiiiiiGame.Routing.Str(prof, "Geositeurl"));
+            return gi != "" && gs != "" ? Path.Combine(Dir, "geo", Hex(Sha(gi + "\n" + gs)).Substring(0, 8)) : "";
+        }
+        // папка баз для ядра (XRAY_LOCATION_ASSET): базы профиля, пока не скачаны — папка программы
         public string GeoDir(D prof)
         {
-            if (prof == null) return Dir;
-            var gi = Str(prof, "Geoipurl"); var gs = Str(prof, "Geositeurl"); if (gi == "" || gs == "") return Dir;
-            var d = Path.Combine(Dir, "geo", Hex(Sha(gi + "\n" + gs)).Substring(0, 8));
-            return File.Exists(Path.Combine(d, "geoip.dat")) && File.Exists(Path.Combine(d, "geosite.dat")) ? d : Dir;
+            var d = GeoPath(prof);
+            return d != "" && File.Exists(Path.Combine(d, "geoip.dat")) && File.Exists(Path.Combine(d, "geosite.dat")) ? d : Dir;
         }
-        // скачать базы профиля, если их нет или им больше трёх суток; null — ничего не делали или успех
-        public string FetchGeo(D prof, IWebProxy proxy)
+        // для экрана: есть ли у профиля свои базы и когда скачаны (мс, 0 — нет), как geo_info эталона
+        public long GeoTime(D prof, out bool own)
         {
-            if (prof == null) return null;
-            var gi = Str(prof, "Geoipurl"); var gs = Str(prof, "Geositeurl"); if (!gi.StartsWith("https://") || !gs.StartsWith("https://")) return null;
-            var d = Path.Combine(Dir, "geo", Hex(Sha(gi + "\n" + gs)).Substring(0, 8)); Directory.CreateDirectory(d);
+            var d = GeoPath(prof); own = d != ""; var f = own ? Path.Combine(d, "geosite.dat") : "";
+            return f != "" && File.Exists(f) ? (long)(File.GetLastWriteTimeUtc(f) - new DateTime(1970, 1, 1)).TotalMilliseconds : 0;
+        }
+        // интервал обновления баз: routing-geo-update-interval подписки с этим профилем (1–8760 ч), иначе 72 ч
+        int GeoHours(D prof)
+        {
+            foreach (var s in Subs)
+            {
+                if (string.IsNullOrEmpty(s.Routing) || s.GeoH <= 0 || s.GeoH > 8760) continue;
+                string e; if (NiiiiiiGame.Routing.Eq(NiiiiiiGame.Routing.Import(s.Routing, out e), prof)) return s.GeoH;
+            }
+            return 72;
+        }
+        public const int GeoMax = 30 * 1024 * 1024;
+        // скачать базы профиля, если их нет или они старше интервала (force — «Обновить сейчас»); null — ничего не делали или успех (got — скачано).
+        // Файл до 30 МБ скачивается рядом (.new) и подменяется, при ошибке остаются прежние
+        public string FetchGeo(D prof, IWebProxy proxy, bool force, out bool got)
+        {
+            got = false; var d = GeoPath(prof); if (d == "") return null;
+            string gi = NiiiiiiGame.Routing.Doh(NiiiiiiGame.Routing.Str(prof, "Geoipurl")), gs = NiiiiiiGame.Routing.Doh(NiiiiiiGame.Routing.Str(prof, "Geositeurl"));
+            int hours = GeoHours(prof); Directory.CreateDirectory(d);
             foreach (var pair in new[] { new[] { gi, "geoip.dat" }, new[] { gs, "geosite.dat" } })
             {
                 var f = Path.Combine(d, pair[1]);
-                if (File.Exists(f) && (DateTime.Now - File.GetLastWriteTime(f)).TotalHours < 72) continue;
+                if (!force && File.Exists(f) && (DateTime.Now - File.GetLastWriteTime(f)).TotalHours < hours) continue;
                 try
                 {
-                    using (var w = new WebClient { Proxy = proxy })
-                    {
-                        w.Headers["User-Agent"] = "NiiiiiiGame/2.0"; var b = w.DownloadData(pair[0]);
-                        if (b.Length < 1000) return "база " + pair[1] + " пустая";
-                        File.WriteAllBytes(f + ".new", b); File.Copy(f + ".new", f, true); File.Delete(f + ".new");
-                    }
+                    ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
+                    var q = (HttpWebRequest)WebRequest.Create(pair[0]); q.Proxy = proxy; q.Timeout = 180000; q.ReadWriteTimeout = 180000; q.UserAgent = "NiiiiiiConnect/1.2.0 (Windows)";
+                    var ms = new MemoryStream(); var buf = new byte[65536];
+                    using (var r = q.GetResponse()) using (var st = r.GetResponseStream())
+                        for (int k; (k = st.Read(buf, 0, buf.Length)) > 0; ) { ms.Write(buf, 0, k); if (ms.Length > GeoMax) break; }
+                    if (ms.Length < 1000 || ms.Length > GeoMax) return "база " + pair[1] + ": неверный размер";
+                    File.WriteAllBytes(f + ".new", ms.ToArray()); File.Copy(f + ".new", f, true); File.Delete(f + ".new"); got = true;
                 }
-                catch (Exception e) { return "база " + pair[1] + ": " + e.Message; }
+                catch (Exception e) { try { File.Delete(f + ".new"); } catch { } return "база " + pair[1] + ": " + e.Message; }
             }
             return null;
         }
 
         // ---------- сборка конфига xray ----------
+        // входные данные Routing.Route для сервера: правила JSON-сервера, свои списки и программы (process), игры, адреса входов всех серверов
         public D Build(Srv sv, Opt o, out string geo)
         {
-            var prof = Profile(sv); geo = GeoDir(prof);
-            D c; string proxyT;
-            if (!string.IsNullOrEmpty(sv.Json))
+            var prof = Profile(sv); var rs = o.Route ?? DefRoute(); var cur = o.Cur ?? (object)NiiiiiiGame.Routing.Get(rs, "cur");
+            bool json = !string.IsNullOrEmpty(sv.Json);
+            geo = GeoDir(CurProf(sv, rs, o.Cur));
+            D c; string proxyT; var jrules = new List<object>(); string jds = "";
+            if (json)
             {
                 c = (D)J.DeserializeObject(sv.Json); c.Remove("meta"); c.Remove("remarks");
                 var r = c.Get("routing") as D; if (r == null) c["routing"] = r = new D();
                 var rules = Arr(r.Get("rules")).OfType<D>().Where(x => !x.ContainsKey("inboundTag")).ToList();
                 proxyT = Target(rules.LastOrDefault(IsCatchAll)) ?? "o:" + FirstProxy(c);
-                r["rules"] = rules.Cast<object>().ToList();
+                jrules = rules.Cast<object>().ToList(); jds = Str(r, "domainStrategy");
             }
             else
             {
                 string name; var ob = Outbound(sv.Link, out name); ob["tag"] = "proxy";
-                c = new D { { "outbounds", new List<object> { ob } }, { "routing", new D { { "rules", new List<object>() } } } };
-                c["dns"] = Dns(prof); proxyT = "o:proxy";
-                if (o.Mode == "sub") o = Clone(o, prof != null ? "split" : "global");
+                c = new D { { "outbounds", new List<object> { ob } }, { "routing", new D() } }; proxyT = "o:proxy";
             }
             var outs = Arr(c["outbounds"]).OfType<D>().ToList();
             string direct = Tag(outs, "freedom", "direct"), block = Tag(outs, "blackhole", "block");
@@ -451,63 +491,27 @@ namespace NiiiiiiGame
             if (!outs.Any(x => Str(x, "protocol") == "dns")) outs.Add(new D { { "tag", "dns-out" }, { "protocol", "dns" } });
             string dnsOut = Str(outs.First(x => Str(x, "protocol") == "dns"), "tag");
 
-            // режим маршрутизации
-            var rt = (D)c["routing"]; var cur = Arr(rt["rules"]).OfType<D>().ToList();
-            var dnsRules = cur.Where(x => Str(x, "outboundTag") == dnsOut).ToList();
-            List<D> body;
-            // DNS-серверы: зарубежные — через сервер, Яндекс — напрямую (в своих режимах; в «как в подписке» это есть в правилах подписки)
-            var dnsIp = new[] { Rule("o:" + direct, null, new[] { "77.88.8.8", "77.88.8.1" }), Rule(proxyT, null, new[] { "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4" }) };
-            if (o.Mode == "global") body = dnsRules.Concat(dnsIp).Concat(new[] { Rule("o:" + direct, null, new[] { "geoip:private" }), Final(proxyT) }).ToList();
-            else if (o.Mode == "split" && prof != null)
-            {
-                body = new List<D>(dnsRules); body.AddRange(dnsIp);
-                var ord = (Str(prof, "RouteOrder") == "" ? "block-proxy-direct" : Str(prof, "RouteOrder")).Split('-');
-                foreach (var w in ord)
-                {
-                    string t = w == "block" ? "o:" + block : w == "proxy" ? proxyT : "o:" + direct, k = w == "block" ? "Block" : w == "proxy" ? "Proxy" : "Direct";
-                    var sites = Strs(prof.Get(k + "Sites")); var ips = Strs(prof.Get(k + "Ip"));
-                    if (sites.Count > 0) body.Add(Rule(t, sites, null)); if (ips.Count > 0) body.Add(Rule(t, null, ips));
-                }
-                body.Add(Rule("o:" + direct, null, new[] { "geoip:private" }));
-                body.Add(Final(Str(prof, "GlobalProxy").ToLowerInvariant() == "true" ? proxyT : "o:" + direct));
-            }
-            else body = cur;
-            // свои списки — выше всего
-            var top = new List<D> { new D { { "type", "field" }, { "inboundTag", new List<object> { "api-in" } }, { "outboundTag", "api" } } };
-            // 13.12 (сессия тарифов: в TUN SSH с ПК на входы зависал — адрес входа уходил в туннель): адреса входов всех серверов — напрямую
-            var eh = Srvs.SelectMany(x => Ends(x)).Select(e => { int k = e.LastIndexOf(':'); return (k > 0 ? e.Substring(0, k) : e).Trim('[', ']'); }).Where(h => h != "").Distinct().ToList();
-            IPAddress eipx; var eip = eh.Where(h => IPAddress.TryParse(h, out eipx)).ToList(); var edom = eh.Where(h => !IPAddress.TryParse(h, out eipx)).Select(h => "full:" + h).ToList();
-            if (edom.Count > 0) top.Add(Rule("o:" + direct, edom, null)); if (eip.Count > 0) top.Add(Rule("o:" + direct, null, eip));
-            // свои программы — выше списков сайтов (Xray узнаёт процесс по порту подключения к прокси)
+            // место платформы (mid): свои программы — выше списков сайтов (Xray узнаёт процесс по порту подключения к прокси)
+            var mid = new List<object>();
             foreach (var pr in new[] { new { M = "block", T = "o:" + block }, new { M = "direct", T = "o:" + direct }, new { M = "proxy", T = proxyT } })
             {
                 var names = L.Apps.Where(x => x.Mode == pr.M && !string.IsNullOrEmpty(x.Path)).Select(x => System.IO.Path.GetFileName(x.Path)).SelectMany(n => new[] { n, n.ToLowerInvariant() }).Distinct().ToList();   // и как есть, и строчными: регистр имени процесса может не совпасть
-                if (names.Count > 0) { var r = Rule(pr.T, null, null); r["process"] = names.Cast<object>().ToList(); top.Add(r); }
+                if (names.Count > 0) { var r = Rule(pr.T, null, null); r["process"] = names.Cast<object>().ToList(); mid.Add(r); }
             }
             // игры — напрямую, ниже своих программ (их режим главнее): игра, взявшая прокси Windows, иначе уходит к своим серверам через заграницу.
             // Xray сравнивает путь процесса с папкой (окончание «\\»), с учётом регистра
-            if (o.Games.Count > 0) { var r = Rule("o:" + direct, null, null); r["process"] = o.Games.Cast<object>().ToList(); top.Add(r); }
-            foreach (var pr in new[] { new { L = L.Block, T = "o:" + block }, new { L = L.Direct, T = "o:" + direct }, new { L = L.Proxy, T = proxyT } })
-            {
-                List<string> dom, ip; Split(pr.L, out dom, out ip);
-                if (dom.Count > 0) top.Add(Rule(pr.T, dom, null)); if (ip.Count > 0) top.Add(Rule(pr.T, null, ip));
-            }
-            rt["rules"] = top.Concat(body).Cast<object>().ToList();
-            if (o.Ds != "sub") rt["domainStrategy"] = o.Ds; else if (!rt.ContainsKey("domainStrategy")) rt["domainStrategy"] = prof != null && Str(prof, "DomainStrategy") != "" ? Str(prof, "DomainStrategy") : "IPIfNonMatch";
-
-            // DNS свой
-            if (o.DnsRemote.Trim() != "" || o.DnsLocal.Trim() != "")
-            {
-                var d = c.Get("dns") as D ?? Dns(prof); var servers = new List<object>();
-                if (o.DnsLocal.Trim() != "") servers.Add(new D { { "address", o.DnsLocal.Trim() }, { "domains", new List<object> { "geosite:category-ru", "domain:ru", "domain:su", "domain:xn--p1ai" } }, { "skipFallback", true } });
-                if (o.DnsRemote.Trim() != "") servers.Add(o.DnsRemote.Trim());
-                foreach (var x in Arr(d.Get("servers")))
-                {
-                    bool local = x is D && ((D)x).ContainsKey("domains");
-                    if (local && o.DnsLocal.Trim() == "" || !local && o.DnsRemote.Trim() == "") servers.Add(x);      // заменяем только заданное
-                }
-                d["servers"] = servers; c["dns"] = d;
-            }
+            if (o.Games.Count > 0) { var r = Rule("o:" + direct, null, null); r["process"] = o.Games.Cast<object>().ToList(); mid.Add(r); }
+            // 13.12 (в TUN SSH с ПК на входы зависал — адрес входа уходил в туннель): адреса входов всех серверов — напрямую (их правило ставит Routing.Route первым)
+            var ends = Srvs.SelectMany(x => Ends(x)).Select(e => { int k = e.LastIndexOf(':'); return (object)(k > 0 ? e.Substring(0, k) : e); }).ToList();
+            var route = NiiiiiiGame.Routing.Route(new D {
+                { "cur", cur }, { "my", NiiiiiiGame.Routing.Get(rs, "my") }, { "sub", prof }, { "json", json }, { "json_rules", jrules }, { "json_ds", jds },
+                { "own", new D { { "block", string.Join("\n", L.Block) }, { "direct", string.Join("\n", L.Direct) }, { "proxy", string.Join("\n", L.Proxy) } } },
+                { "ends", ends }, { "tags", new D { { "proxy", proxyT }, { "direct", direct }, { "block", block }, { "dns", dnsOut } } }, { "mid", mid }, { "apps", new List<object>() } });
+            var rt = (D)c["routing"];
+            var top = new List<object> { new D { { "type", "field" }, { "inboundTag", new List<object> { "api-in" } }, { "outboundTag", "api" } } };
+            top.AddRange((List<object>)route["rules"]);
+            rt["rules"] = top; rt["domainStrategy"] = route["domainStrategy"];
+            if (route["dns"] != null) c["dns"] = route["dns"];      // null — DNS JSON-сервера как есть
 
             // мультиплекс и фрагментация TLS для исходящих через сервер
             foreach (var x in outs)
@@ -546,22 +550,15 @@ namespace NiiiiiiGame
             }
             c["api"] = new D { { "tag", "api" }, { "services", new List<object> { "StatsService" } } }; c["stats"] = new D();
             c["policy"] = new D { { "system", new D { { "statsOutboundUplink", true }, { "statsOutboundDownlink", true } } } };
-            c["log"] = new D { { "loglevel", o.Log }, { "error", o.LogFile }, { "access", "none" } };
+            c["log"] = new D { { "loglevel", o.Log }, { "error", o.LogFile }, { "access", string.IsNullOrEmpty(o.Access) ? "none" : o.Access } };
             return c;
         }
+        // копия настроек с другим профилем: global → «Весь трафик» (замер задержки), split → «Заблокированное»
         public static Opt Clone(Opt o, string mode)
         {
             return new Opt { Socks = o.Socks, Http = o.Http, Api = o.Api, MuxN = o.MuxN, Lan = o.Lan, Sniff = o.Sniff, Mux = o.Mux, Frag = o.Frag, Mode = mode, Ds = o.Ds,
-                DnsRemote = o.DnsRemote, DnsLocal = o.DnsLocal, FragLen = o.FragLen, FragInt = o.FragInt, Log = o.Log, LogFile = o.LogFile };
-        }
-        // DNS для ссылок: российское — местный DNS, остальное — DoH через сервер
-        static D Dns(D prof)
-        {
-            string remote = prof != null && Str(prof, "RemoteDns") != "" ? Str(prof, "RemoteDns") : "https://1.1.1.1/dns-query";
-            string local = prof != null && Str(prof, "DomesticDNSIP") != "" ? Str(prof, "DomesticDNSIP") : "77.88.8.8";
-            var d = new D { { "servers", new List<object> { new D { { "address", local }, { "domains", new List<object> { "geosite:category-ru", "domain:ru", "domain:su", "domain:xn--p1ai" } }, { "skipFallback", true } }, remote } }, { "queryStrategy", "UseIPv4" } };
-            var hosts = prof != null ? prof.Get("DnsHosts") as D : null; if (hosts != null && hosts.Count > 0) d["hosts"] = hosts;
-            return d;
+                DnsRemote = o.DnsRemote, DnsLocal = o.DnsLocal, FragLen = o.FragLen, FragInt = o.FragInt, Log = o.Log, LogFile = o.LogFile, Access = o.Access, Route = o.Route,
+                Cur = mode == "global" ? "all" : mode == "split" ? "blocked" : o.Cur };
         }
         static bool IsCatchAll(D r)
         {
@@ -583,22 +580,10 @@ namespace NiiiiiiGame
             return r;
         }
         static D Final(string target) { var r = Rule(target, null, null); r["network"] = "tcp,udp"; return r; }
-        // свои списки: сайт.ru → domain:сайт.ru, IP и сети → ip, geosite:/geoip:/full:/regexp:/keyword: как есть
-        public static void Split(IEnumerable<string> src, out List<string> dom, out List<string> ip)
-        {
-            dom = new List<string>(); ip = new List<string>();
-            foreach (var raw in src ?? new List<string>())
-            {
-                var s = raw.Trim(); if (s == "" || s.StartsWith("#")) continue;
-                s = Regex.Replace(s, @"^https?://", "", RegexOptions.IgnoreCase); if (!s.StartsWith("regexp:")) s = s.TrimEnd('/');
-                if (s.StartsWith("geoip:") || Regex.IsMatch(s, @"^[0-9.]+(/\d+)?$") || Regex.IsMatch(s, @"^[0-9a-fA-F:]*:[0-9a-fA-F:]*(/\d+)?$")) ip.Add(s);
-                else if (Regex.IsMatch(s, @"^(geosite|domain|full|regexp|keyword|ext):")) dom.Add(s);
-                else dom.Add("domain:" + s.ToLowerInvariant());
-            }
-        }
+        // строка своего списка так, как её поймёт ядро (Routing.Line: сайт.ru → domain:сайт.ru, IP и сети, geosite:/geoip:/full:/regexp:/keyword:); null — не понята или пустая
         public static string Check(string entry)
         {
-            List<string> d, i; Split(new[] { entry }, out d, out i); return d.Concat(i).FirstOrDefault();
+            string v; var k = NiiiiiiGame.Routing.Line(entry, out v); return k == "dom" || k == "ip" ? v : null;
         }
 
         // ---------- мелочи ----------

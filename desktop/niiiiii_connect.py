@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.1.20"
+VER = "1.2.0"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -57,10 +57,16 @@ def tail(name, size=64 * 1024):
     except OSError: return ""
 
 
-def log(*a):
-    rotate("app.log")
+LOGM = []                     # 1.2.0: последние 500 записей программы {t, lv, src, m}; lv: e ошибки, w важное, i всё, d отладка
+LOGL = threading.Lock()
+
+
+def log(*a, lv="i"):
+    m = " ".join(map(str, a)); rotate("app.log")
+    with LOGL:
+        LOGM.append({"t": now(), "lv": lv, "src": "app", "m": m}); del LOGM[:-500]
     try:
-        with open(P("app.log"), "a", encoding="utf-8") as f: f.write(time.strftime("%d.%m %H:%M:%S ") + " ".join(map(str, a)) + "\n")
+        with open(P("app.log"), "a", encoding="utf-8") as f: f.write(time.strftime("%d.%m %H:%M:%S ") + m + "\n")
     except OSError: pass
 
 
@@ -220,6 +226,8 @@ class Store:
         s.subs = jload("subs.json", []); s.srvs = jload("servers.json", [])
         s.set = {"mode": "sub", "tun": False, "socks": 10808, "http": 10809, "hwid": True, "line": "", "ua": "", "auto": False, "autoupd": True, "rules": {"proxy": "", "direct": "", "block": ""}, **jload("settings.json", {})}
         s.lock = threading.RLock()
+        if not isinstance(s.set.get("route"), dict):       # 1.2.0: профили маршрутизации; mode и rules остаются для отката на 1.1.x
+            s.set["route"] = rmigrate({**s.set, "sub": next((x["routing"] for x in s.subs if x.get("routing")), None)})
 
     def save(s):
         with s.lock: jsave("subs.json", s.subs); jsave("servers.json", s.srvs); jsave("settings.json", s.set)
@@ -271,13 +279,13 @@ class Store:
             return v
         if hdr("profile-title"): sb["name"] = hdr("profile-title")
         if hdr("profile-update-interval").isdigit(): sb["hours"] = int(hdr("profile-update-interval"))     # 12.12
+        if hdr("routing-geo-update-interval").isdigit(): sb["geoh"] = int(hdr("routing-geo-update-interval"))     # 1.2.0: как у INCY, часы
         ui = h.get("subscription-userinfo") or ""
         for k in ("upload", "download", "total", "expire"):
             m = re.search(k + r"\s*=\s*(\d+)", ui); sb[k] = int(m[1]) if m else 0
-        m = re.search(r"happ://routing/\w+/([A-Za-z0-9+/=_-]+)", h.get("routing") or "")
-        if m:
-            try: sb["routing"] = json.loads(b64(m[1]).decode())
-            except ValueError: pass
+        if h.get("routing"):                     # 1.2.0: заголовок по INCY — ссылка incy://, happ://, ://routing/… или голый base64
+            pr, e = rimport(h.get("routing"))
+            if pr: sb["routing"] = pr
         sb["web"] = h.get("profile-web-page-url") or ""; sb["support"] = h.get("support-url") or ""
         sb["announce"] = hdr("announce")[:300]     # 12.12: уведомление кабинета (о тарифах); закрыли в кабинете — заголовка нет
         with s.lock: s.srvs = [x for x in s.srvs if x["sub"] != sb["id"]] + lst
@@ -302,39 +310,273 @@ def catchall(r):
         and r.get("network", "tcp,udp").replace(" ", "") in ("tcp,udp", "udp,tcp")
 
 
-def dns(prof):
-    prof = prof or {}
-    d = {"servers": [{"address": prof.get("DomesticDNSIP") or "77.88.8.8", "domains": ["geosite:category-ru", "domain:ru", "domain:su", "domain:xn--p1ai"], "skipFallback": True},
-                     prof.get("RemoteDns") or "https://1.1.1.1/dns-query"], "queryStrategy": "UseIPv4"}
-    if prof.get("DnsHosts"): d["hosts"] = prof["DnsHosts"]
+# ---------------- маршрутизация 1.2.0 ----------------
+# Общая с Routing.java (Android) и Routing.cs (Windows): одинаковый вход даёт одинаковый ответ, сверяется примерами tests/routing/*.json.
+# Профиль — в формате INCY/Happ (docs.incy.cc/en/routing), плюс наши поля id и RouteOrder. Без файлов и сети.
+R_ORDER = "block-proxy-direct"
+R_DS = ("AsIs", "IPIfNonMatch", "IPOnDemand")
+R_LISTS = ("DirectSites", "DirectIp", "ProxySites", "ProxyIp", "BlockSites", "BlockIp")
+R_RU = ["geosite:category-ru", "domain:ru", "domain:su", "domain:xn--p1ai"]
+R_BLOCKED = {"Name": "Заблокированное", "GlobalProxy": "false", "ProxySites": ["geosite:ru-blocked"], "ProxyIp": ["geoip:ru-blocked"]}
+R_MAX_LINES = 2000
+R_IP4 = re.compile(r"^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$")
+R_IP6 = re.compile(r"^[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){2,7}(/[0-9]{1,3})?$")
+R_PFX = re.compile(r"^(geosite|domain|full|regexp|keyword|ext):.+$")
+R_HOST = re.compile(r"^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)+$")
+
+
+def rline(x):
+    """строка списка -> ("dom"|"ip", значение), None — пустая или комментарий, ("bad", x) — не понята"""
+    x = str(x).strip()
+    if not x or x.startswith("#"): return None
+    if x.startswith("geoip:"): return ("ip", x) if len(x) > 6 else ("bad", x)
+    if R_PFX.match(x): return ("dom", x)
+    if R_IP4.match(x) or R_IP6.match(x): return ("ip", x)
+    h = re.sub(r"^[A-Za-z]+://", "", x)
+    h = re.split(r"[/?#]", h, maxsplit=1)[0]
+    h = re.sub(r":[0-9]+$", "", h).lower()
+    if h.startswith("*."): h = h[2:]
+    h = h.strip(".")
+    if R_IP4.match(h): return ("ip", h)
+    if any(ord(ch) > 127 for ch in h):
+        try: h = ".".join(l.encode("idna").decode("ascii") if any(ord(ch) > 127 for ch in l) else l for l in h.split("."))
+        except UnicodeError: return ("bad", x)
+    return ("dom", "domain:" + h) if R_HOST.match(h) else ("bad", x)
+
+
+def rsplit(lines):
+    """список строк или текст -> (домены, адреса, номера непонятых строк с 1); не больше R_MAX_LINES значащих"""
+    if isinstance(lines, str): lines = lines.split("\n")
+    dom, ip, bad, n = [], [], [], 0
+    for i, x in enumerate(lines or []):
+        r = rline(x)
+        if r is None: continue
+        n += 1
+        if n > R_MAX_LINES: break
+        if r[0] == "bad": bad.append(i + 1)
+        else:
+            lst = dom if r[0] == "dom" else ip
+            if r[1] not in lst: lst.append(r[1])
+    return dom, ip, bad
+
+
+def rstr(p, k, d=""):
+    v = (p or {}).get(k)
+    if isinstance(v, bool): return "true" if v else "false"
+    return v.strip() if isinstance(v, str) and v.strip() else d
+
+
+def risip(s): return bool(R_IP4.match(s) or R_IP6.match(s)) and "/" not in s
+
+
+def rdoh(u): return u if u.lower().startswith("https://") else ""
+
+
+def rdns(p):
+    """DNS ядра из профиля: местный (DoU/DoH) для российских имён, остальное — через сервер"""
+    loc = rdoh(rstr(p, "DomesticDNSDomain")) if rstr(p, "DomesticDNSType").lower() == "doh" else ""
+    loc = loc or rstr(p, "DomesticDNSIP") or rstr(p, "DomesticDns") or "77.88.8.8"
+    if rstr(p, "RemoteDNSType").lower() == "dou": rem = rstr(p, "RemoteDNSIP") or "1.1.1.1"
+    else: rem = rdoh(rstr(p, "RemoteDNSDomain")) or rstr(p, "RemoteDns") or "https://1.1.1.1/dns-query"
+    d = {"servers": [{"address": loc, "domains": list(R_RU), "skipFallback": True}, rem], "queryStrategy": "UseIPv4"}
+    h = (p or {}).get("DnsHosts")
+    if isinstance(h, dict):
+        h = {str(k): v for k, v in h.items() if isinstance(v, str) and v.strip()}
+        if h: d["hosts"] = h
     return d
 
 
-def split_rules(text):
-    """строки «Свои правила» -> (домены, адреса): адреса — IPv4/IPv6 с маской и geoip:"""
-    dom, ip = [], []
-    for x in str(text or "").splitlines()[:2000]:
-        x = x.strip()
-        if not x or x.startswith("#"): continue
-        isip = x.startswith("geoip:") or re.fullmatch(r"[\d.]+(/\d{1,2})?", x) or (":" in x and re.fullmatch(r"[0-9a-fA-F:]+(/\d{1,3})?", x) and not x.startswith(("geosite:", "domain:", "full:", "regexp:", "keyword:")))
-        (ip if isip else dom).append(x)
-    return dom, ip
+def rhost(u):
+    m = re.match(r"^[A-Za-z0-9+.-]+://\[?([^/\]:?#]+)", u)
+    return m.group(1).lower() if m and not risip(m.group(1)) else ""
+
+
+def rdnsip(p, direct, proxy):
+    """правила для самих DNS-серверов: местный напрямую, остальные через сервер"""
+    d = rdns(p); loc = d["servers"][0]["address"]; rem = d["servers"][1]
+    dip = ["77.88.8.8", "77.88.8.1"]
+    if risip(loc) and loc not in dip: dip.insert(0, loc)
+    pip = [x for x in ([rem] if risip(rem) else []) + ["1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4"] if x not in dip]
+    pip = list(dict.fromkeys(pip)); out = []
+    if rhost(loc): out.append(rule(direct, dom=["full:" + rhost(loc)]))
+    out.append(rule(direct, ip=dip))
+    if rhost(rem): out.append(rule(proxy, dom=["full:" + rhost(rem)]))
+    out.append(rule(proxy, ip=pip))
+    return out
+
+
+def rorder(p):
+    o = rstr(p, "RouteOrder").lower()
+    return o if sorted(o.split("-")) == ["block", "direct", "proxy"] else R_ORDER
+
+
+def rds(p, d="IPIfNonMatch"):
+    v = rstr(p, "DomainStrategy")
+    return v if v in R_DS else d
+
+
+def rpick(inp):
+    """(вид, профиль): вид keep — правила JSON-сервера как есть, all — всё через сервер, prof — по профилю"""
+    cur = (inp.get("cur") or "sub"); sub = inp.get("sub") if isinstance(inp.get("sub"), dict) else None
+    if cur not in ("sub", "blocked", "all"):
+        my = next((x for x in inp.get("my") or [] if isinstance(x, dict) and x.get("id") == cur), None)
+        if my: return "prof", my, True
+        cur = "sub"
+    if cur == "all": return "all", sub, False
+    if cur == "blocked": return "prof", ({**sub, "GlobalProxy": "false"} if sub else dict(R_BLOCKED)), False
+    if inp.get("json"): return "keep", sub, False
+    return ("prof", sub, False) if sub else ("all", None, False)
+
+
+def route(inp):
+    """вход: cur, my, sub (профиль подписки), json (сервер со своими правилами), json_rules (без inboundTag), json_ds, own {block,direct,proxy},
+    ends (адреса входов), tags {proxy: "o:x"|"b:x", direct, block, dns}, mid и apps (правила платформы).
+    Ответ: rules, dns (None — оставить DNS сервера), domainStrategy"""
+    tg = inp.get("tags") or {}; proxy = tg.get("proxy") or "o:proxy"
+    direct, block, dnsout = "o:" + (tg.get("direct") or "direct"), "o:" + (tg.get("block") or "block"), tg.get("dns") or "dns-out"
+    kind, p, mine = rpick(inp)
+    jr = [r for r in inp.get("json_rules") or [] if isinstance(r, dict)] if inp.get("json") else []
+    out = []
+    eh = list(dict.fromkeys(str(h).strip().strip("[]") for h in inp.get("ends") or [] if str(h).strip().strip("[]")))
+    eip = [h for h in eh if R_IP4.match(h) or ":" in h]; edom = ["full:" + h.lower() for h in eh if h not in eip]
+    if edom: out.append(rule(direct, dom=edom))
+    if eip: out.append(rule(direct, ip=eip))
+    out += [r for r in inp.get("mid") or [] if isinstance(r, dict)]
+    own = inp.get("own") or {}
+    for k, t in (("block", block), ("direct", direct), ("proxy", proxy)):
+        dom, ip, _ = rsplit(str(own.get(k) or ""))
+        if dom: out.append(rule(t, dom=dom))
+        if ip: out.append(rule(t, ip=ip))
+    out += [r for r in inp.get("apps") or [] if isinstance(r, dict)]
+    if kind == "keep":
+        out += jr
+        return {"rules": out, "dns": None, "domainStrategy": inp.get("json_ds") if inp.get("json_ds") in R_DS else rds(p)}
+    out += [r for r in jr if r.get("outboundTag") == dnsout]
+    out += rdnsip(p, direct, proxy)
+    if kind == "all": out += [rule(direct, ip=["geoip:private"]), {**rule(proxy), "network": "tcp,udp"}]
+    else:
+        for w in rorder(p).split("-"):
+            t, k = (block, "Block") if w == "block" else (proxy, "Proxy") if w == "proxy" else (direct, "Direct")
+            a, b = p.get(k + "Sites"), p.get(k + "Ip")
+            dom, ip, _ = rsplit((a if isinstance(a, list) else []) + (b if isinstance(b, list) else []))
+            if dom: out.append(rule(t, dom=dom))
+            if ip: out.append(rule(t, ip=ip))
+        out += [rule(direct, ip=["geoip:private"]), {**rule(proxy if rstr(p, "GlobalProxy", "true").lower() == "true" else direct), "network": "tcp,udp"}]
+    jds = inp.get("json_ds") if inp.get("json") and not mine and inp.get("json_ds") in R_DS else None
+    return {"rules": out, "dns": None if inp.get("json") and not mine else rdns(p), "domainStrategy": jds or rds(p)}
+
+
+def rmigrate(s):
+    """настройки 1.1.x -> route {cur, my}: mode sub/split/global; на Windows ещё ds, dnsRemote, dnsLocal («Расширенные»)"""
+    cur = {"split": "blocked", "global": "all"}.get(s.get("mode"), "sub")
+    ds = str(s.get("ds") or ""); rem = str(s.get("dnsRemote") or "").strip(); loc = str(s.get("dnsLocal") or "").strip()
+    if ds not in R_DS and not rem and not loc: return {"cur": cur, "my": []}
+    sub = s.get("sub") if isinstance(s.get("sub"), dict) else None
+    if cur == "all": p = {"GlobalProxy": "true"}
+    else: p = json.loads(json.dumps(sub)) if sub else dict(R_BLOCKED)
+    if cur == "blocked": p["GlobalProxy"] = "false"
+    p.update(id="mine", Name="Мои настройки")
+    if ds in R_DS: p["DomainStrategy"] = ds
+    if rem: p.update({"RemoteDNSType": "DoH", "RemoteDNSDomain": rem} if rdoh(rem) else {"RemoteDNSType": "DoU", "RemoteDNSIP": rem})
+    if loc: p.update({"DomesticDNSType": "DoH", "DomesticDNSDomain": loc} if rdoh(loc) else {"DomesticDNSType": "DoU", "DomesticDNSIP": loc})
+    return {"cur": "mine", "my": [p]}
+
+
+R_STR = ("Name", "GlobalProxy", "RemoteDNSType", "RemoteDNSDomain", "RemoteDNSIP", "DomesticDNSType", "DomesticDNSDomain", "DomesticDNSIP",
+         "RemoteDns", "DomesticDns", "Geoipurl", "Geositeurl", "LastUpdated", "DomainStrategy", "FakeDNS", "RouteOrder", "UseChunkFiles")
+
+
+def rimport(text):
+    """ссылка incy://routing/add|onadd/…, happ://…, ://routing/…, base64 или JSON -> (профиль, None) | (None, "off"|"bad"|"big")"""
+    t = str(text or "").strip()
+    if len(t) > 65536: return None, "big"
+    m = re.match(r"^(?:[A-Za-z]*:)?//routing/(add|onadd|off)/?(.*)$", t, re.S)
+    if m:
+        if m.group(1) == "off": return None, "off"
+        t = m.group(2).strip()
+    if not t.startswith("{"):
+        try: t = b64(t).decode("utf-8")
+        except (ValueError, UnicodeDecodeError): return None, "bad"
+    try: p = json.loads(t)
+    except ValueError: return None, "bad"
+    if not isinstance(p, dict): return None, "bad"
+    n = 0
+    for k in R_LISTS:
+        v = p.get(k)
+        if v is None: continue
+        if not isinstance(v, list) or not all(isinstance(x, str) for x in v): return None, "bad"
+        n += len(v)
+    if n > 5000: return None, "big"
+    for k in R_STR:
+        if k in p and isinstance(p[k], bool): p[k] = "true" if p[k] else "false"
+        if k in p and not isinstance(p[k], str): return None, "bad"
+    if "DnsHosts" in p and not (isinstance(p["DnsHosts"], dict) and all(isinstance(v, str) for v in p["DnsHosts"].values())): return None, "bad"
+    for k in ("Geoipurl", "Geositeurl"):
+        if k in p and not rdoh(p[k]): p[k] = ""
+    if "DomainStrategy" in p and p["DomainStrategy"] not in R_DS: del p["DomainStrategy"]
+    if "RouteOrder" in p and rorder(p) != p["RouteOrder"].lower(): del p["RouteOrder"]
+    p.pop("id", None)
+    p["Name"] = (rstr(p, "Name") or "Профиль")[:40]
+    return p, None
+
+
+def rexport(p):
+    q = {k: v for k, v in p.items() if k != "id"}
+    return "incy://routing/add/" + base64.b64encode(json.dumps(q, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).decode("ascii")
+
+
+RERR = {"off": "это ссылка «выключить маршрутизацию», а не профиль", "bad": "не похоже на профиль маршрутизации", "big": "профиль слишком большой"}
+
+
+def rcheck(r):
+    """route с экрана -> (route, None) | (None, текст ошибки): свои профили проверяются как при импорте, не больше 20"""
+    my = r.get("my") if isinstance(r.get("my"), list) else []
+    if len(my) > 20: return None, "не больше 20 своих профилей"
+    out = []
+    for x in my:
+        if not isinstance(x, dict) or not re.fullmatch(r"[A-Za-z0-9_-]{1,16}", str(x.get("id") or "")) or x["id"] in ("sub", "blocked", "all"): return None, "профиль без номера"
+        pr, e = rimport(json.dumps(x, ensure_ascii=False))
+        if e: return None, f"«{x.get('Name') or x['id']}»: {RERR.get(e, e)}"
+        pr["id"] = x["id"]; out.append(pr)
+    cur = str(r.get("cur") or "sub")
+    if cur not in ("sub", "blocked", "all") and not any(x["id"] == cur for x in out): cur = "sub"
+    return {"cur": cur, "my": out}, None
+
+
+# вырезание из журнала для «Скопировать» и «Поделиться»: порядок важен, тот же в Routing.java и Routing.cs
+R_MASK = [
+    (re.compile(r"(?i)(?:vless|vmess|trojan|ssr?|hy2|hysteria2?|tuic|wireguard|wg|incy|happ|https?|sub)://[^ \t\r\n\"'<>]+"), "[ссылка]"),
+    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"), "[почта]"),
+    (re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"), "[ключ]"),
+    (re.compile(r"(?<![0-9A-Za-z:])(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}(?![0-9A-Za-z:])|(?<![0-9A-Za-z:])(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?(?![0-9A-Za-z:])"), "[адрес]"),
+    (re.compile(r"(?<![0-9.])[0-9]{1,3}(?:\.[0-9]{1,3}){3}(?![0-9.])"), "[адрес]"),
+    (re.compile(r"(?<![A-Za-z0-9_+=-])(?=[A-Za-z0-9_+=-]*[0-9])(?=[A-Za-z0-9_+=-]*[A-Za-z])[A-Za-z0-9_+=-]{16,}(?![A-Za-z0-9_+=-])"), "[ключ]"),
+]
+R_KEEP = ("127.0.0.1", "0.0.0.0", "::1", "::")
+
+
+def rmask(text, hosts=()):
+    """ссылки, почта, ключи, адреса и имена наших серверов -> [метки]"""
+    s = str(text)
+    for h in sorted({str(h).strip().strip("[]").lower() for h in hosts if len(str(h).strip().strip("[]")) > 3 and not risip(str(h).strip().strip("[]"))}, key=lambda x: (-len(x), x)):
+        s = re.sub(re.escape(h), "[сервер]", s, flags=re.I)
+    for rx, rep in R_MASK:
+        s = rx.sub(lambda m: m.group(0) if m.group(0) in R_KEEP else rep, s)
+    return s
 
 
 def build(st, sv):
     sb = st.sub(sv["sub"]) or {}; prof = sb.get("routing") or next((x["routing"] for x in st.subs if x.get("routing")), None)
-    mode = st.set.get("mode", "sub")
+    rs = st.set.get("route") or {"cur": "sub", "my": []}; rules = []
     if sv.get("json"):
         c = json.loads(json.dumps(sv["json"])); c.pop("meta", None); c.pop("remarks", None)
         rt = c.setdefault("routing", {}); rules = [r for r in rt.get("rules", []) if "inboundTag" not in r]
         last = next((r for r in reversed(rules) if catchall(r)), None)
         first = next((o.get("tag", "proxy") for o in c["outbounds"] if o.get("protocol") not in ("freedom", "blackhole", "dns")), "proxy")
         proxy = ("b:" + last["balancerTag"] if "balancerTag" in last else "o:" + last["outboundTag"]) if last else "o:" + first
-        rt["rules"] = rules
     else:
         ob, _ = outbound(sv["link"]); ob["tag"] = "proxy"
-        c = {"outbounds": [ob], "routing": {"rules": []}, "dns": dns(prof)}; proxy = "o:proxy"
-        if mode == "sub": mode = "split" if prof else "global"
+        c = {"outbounds": [ob], "routing": {}}; proxy = "o:proxy"
     outs = c["outbounds"]
     tag = lambda proto, d: next((o.get("tag") or d for o in outs if o.get("protocol") == proto), d)
     direct, block = tag("freedom", "direct"), tag("blackhole", "block")
@@ -342,34 +584,17 @@ def build(st, sv):
     if not any(o.get("tag") == block for o in outs): outs.append({"tag": block, "protocol": "blackhole"})
     if not any(o.get("protocol") == "dns" for o in outs): outs.append({"tag": "dns-out", "protocol": "dns"})
     dnsout = next(o["tag"] for o in outs if o.get("protocol") == "dns")
-    rt = c["routing"]; cur = rt.get("rules", []); dr = [r for r in cur if r.get("outboundTag") == dnsout]
-    dip = [rule("o:" + direct, ip=["77.88.8.8", "77.88.8.1"]), rule(proxy, ip=["1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4"])]
-    fin = lambda t: {**rule(t), "network": "tcp,udp"}
-    if mode == "global": body = dr + dip + [rule("o:" + direct, ip=["geoip:private"]), fin(proxy)]
-    elif mode == "split" and prof:
-        body = dr + dip
-        for w in (prof.get("RouteOrder") or "block-proxy-direct").split("-"):
-            t, k = ("o:" + block, "Block") if w == "block" else (proxy, "Proxy") if w == "proxy" else ("o:" + direct, "Direct")
-            if prof.get(k + "Sites"): body.append(rule(t, dom=prof[k + "Sites"]))
-            if prof.get(k + "Ip"): body.append(rule(t, ip=prof[k + "Ip"]))
-        body += [rule("o:" + direct, ip=["geoip:private"]), fin(proxy if str(prof.get("GlobalProxy", "")).lower() == "true" else "o:" + direct)]
-    else: body = cur
-    # 11.12: свои правила (как на Windows) — выше правил подписки; порядок: блок, напрямую, через сервер
-    top = [{"type": "field", "inboundTag": ["api-in"], "outboundTag": "api"}]
-    # 13.12 (сессия тарифов: в TUN SSH на входы зависал — адрес входа уходил в туннель): адреса входов всех серверов — напрямую
-    eh = list(dict.fromkeys(str(h).strip("[]") for x in st.srvs for h, _ in ends(x) if h))
-    eip = [h for h in eh if re.fullmatch(r"[0-9.]+|[0-9a-fA-F:]*:[0-9a-fA-F:]*", h)]; edom = ["full:" + h for h in eh if h and h not in eip]
-    if edom: top.append(rule("o:" + direct, dom=edom))
-    if eip: top.append(rule("o:" + direct, ip=eip))
-    for k, t in (("block", "o:" + block), ("direct", "o:" + direct), ("proxy", proxy)):
-        dom, ip = split_rules((st.set.get("rules") or {}).get(k, ""))
-        if dom: top.append(rule(t, dom=dom))
-        if ip: top.append(rule(t, ip=ip))
-    rt["rules"] = top + body
+    rt = c["routing"]
+    # 1.2.0: правила собирает route() — одинаково с Android и Windows (tests/routing/cases.json)
+    r = route({"cur": rs.get("cur"), "my": rs.get("my"), "sub": prof, "json": bool(sv.get("json")), "json_rules": rules, "json_ds": rt.get("domainStrategy") or "",
+               "own": st.set.get("rules") or {}, "ends": [h for x in st.srvs for h, _ in ends(x)],
+               "tags": {"proxy": proxy, "direct": direct, "block": block, "dns": dnsout}})
+    rt["rules"] = [{"type": "field", "inboundTag": ["api-in"], "outboundTag": "api"}] + r["rules"]
+    rt["domainStrategy"] = r["domainStrategy"]
+    if r["dns"] is not None: c["dns"] = r["dns"]
     # счётчики трафика для скорости на главном экране: xray api statsquery
     c["api"] = {"tag": "api", "services": ["StatsService"]}; c["stats"] = {}
     c["policy"] = {"system": {"statsOutboundUplink": True, "statsOutboundDownlink": True}}
-    rt.setdefault("domainStrategy", (prof or {}).get("DomainStrategy") or "IPIfNonMatch")
     sn = {"enabled": True, "destOverride": ["http", "tls", "quic"], "routeOnly": True}
     c["inbounds"] = [{"tag": "api-in", "protocol": "dokodemo-door", "listen": "127.0.0.1", "port": st.set.get("api") or 10085, "settings": {"address": "127.0.0.1"}},
                      {"tag": "socks-in", "protocol": "socks", "listen": "127.0.0.1", "port": st.set["socks"], "settings": {"udp": True, "auth": "noauth"}, "sniffing": sn},
@@ -379,8 +604,117 @@ def build(st, sv):
             "name": "utun9" if MAC else "niiiiii", "mtu": 1500, "gateway": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "dns": ["1.1.1.1"],
             "autoSystemRoutingTable": ["0.0.0.0/0", "::/0"], "autoOutboundsInterface": "auto"}})
         rt["rules"].insert(0, {"type": "field", "inboundTag": ["tun-in"], "port": "53", "outboundTag": dnsout})
-    c["log"] = {"loglevel": "warning", "error": P("xray.log"), "access": "none"}
+    c["log"] = {"loglevel": "debug" if logv_on() else "warning", "error": P("xray.log"), "access": P("access.log") if logv_on() else "none"}
     return c
+
+
+# ---------------- базы профиля и подробный журнал (1.2.0) ----------------
+GEO_MAX = 30 * 1024 * 1024
+
+
+def cur_prof(st, sv=None):
+    """профиль, по которому идут правила выбранного сервера: из него берутся адреса баз"""
+    sv = sv or next((x for x in st.srvs if srvkey(x) == st.set.get("line")), None) or (st.srvs[0] if st.srvs else None)
+    sb = (st.sub(sv["sub"]) if sv else None) or {}; prof = sb.get("routing") or next((x["routing"] for x in st.subs if x.get("routing")), None)
+    rs = st.set.get("route") or {}
+    return rpick({"cur": rs.get("cur"), "my": rs.get("my"), "sub": prof, "json": bool(sv and sv.get("json"))})[1]
+
+
+def geo_dir(p):
+    gi, gs = rdoh(rstr(p, "Geoipurl")), rdoh(rstr(p, "Geositeurl"))
+    return (P("geo", hashlib.sha256((gi + "\n" + gs).encode()).hexdigest()[:8]), gi, gs) if gi and gs else (None, "", "")
+
+
+def asset_dir(xr, p):
+    d = geo_dir(p)[0]
+    if d and all(os.path.exists(os.path.join(d, f)) for f in ("geoip.dat", "geosite.dat")): return d
+    return os.path.dirname(xr) if os.path.exists(os.path.join(os.path.dirname(xr), "geoip.dat")) else P("bin")
+
+
+def geo_fetch(p, force=False):
+    """скачать базы профиля, если их нет или они старше интервала (routing-geo-update-interval подписки, иначе 72 ч);
+    None — ничего не делали или успех. Скачивается рядом и подменяется, при ошибке остаются прежние"""
+    d, gi, gs = geo_dir(p)
+    if not d: return None
+    hours = next((x.get("geoh") for x in ST.subs if x.get("routing") == p and 0 < (x.get("geoh") or 0) <= 8760), 72)
+    os.makedirs(d, exist_ok=True)
+    pr = urllib.request.ProxyHandler({"https": f"http://127.0.0.1:{ST.set['http']}"} if CORE.on and not ST.set.get("tun") else {})
+    got = False
+    for u, n in ((gi, "geoip.dat"), (gs, "geosite.dat")):
+        f = os.path.join(d, n)
+        if not force and os.path.exists(f) and time.time() - os.path.getmtime(f) < hours * 3600: continue
+        try:
+            q = urllib.request.Request(u, headers={"User-Agent": f"NiiiiiiConnect/{VER}"})
+            with urllib.request.build_opener(pr).open(q, timeout=180) as r: data = r.read(GEO_MAX + 1)
+            if len(data) < 1000 or len(data) > GEO_MAX: return f"база {n}: неверный размер"
+            with open(f + ".new", "wb") as o: o.write(data)
+            os.replace(f + ".new", f); got = True
+        except Exception as e: return f"база {n}: {getattr(e, 'reason', e)}"
+    if got: log("базы списков обновлены")
+    return None
+
+
+def logv_on(): return (ST.set.get("logv") or 0) > now()
+
+
+def logv_set(on):
+    """«Подробно на час»: уровень ядра debug и журнал соединений; ядро перезапускается (перерыв около секунды)"""
+    ST.set["logv"] = now() + 3600e3 if on else 0; ST.save()
+    log("подробный журнал " + ("включён на час" if on else "выключен"), lv="w")
+    return CORE.reconnect() if CORE.on else None
+
+
+def logv_loop():
+    while True:
+        time.sleep(30)
+        try:
+            if ST.set.get("logv") and not logv_on(): logv_set(False)
+        except Exception as e: log("подробный журнал:", e, lv="e")
+
+
+XLV = {"Error": "e", "Warning": "w", "Info": "i", "Debug": "d"}
+
+
+def log_items():
+    """записи программы и ядра (xray.log, access.log) по времени"""
+    out = list(LOGM)
+    for name in ("xray.log", "access.log"):
+        for l in tail(name, 128 * 1024).splitlines()[-400:]:
+            m = re.match(r"^(\d{4})/(\d\d)/(\d\d) (\d\d):(\d\d):(\d\d)(?:\.\d+)? (?:\[(\w+)\] )?(.*)$", l)
+            if not m: continue
+            ts = time.mktime(tuple(int(x) for x in m.groups()[:6]) + (0, 0, -1)) * 1000
+            out.append({"t": int(ts), "lv": XLV.get(m[7], "i"), "src": "core", "m": m[8]})
+    out.sort(key=lambda x: x["t"]); return out[-800:]
+
+
+LVN = {"e": 0, "w": 1, "i": 2, "d": 3}
+
+
+def log_pick(lv="i", q=""):
+    q = str(q or "").lower(); lim = LVN.get(lv, 2)
+    return [x for x in log_items() if LVN.get(x["lv"], 2) <= lim and (not q or q in x["m"].lower())]
+
+
+def log_text(items):
+    lvt = {"e": "ошибка", "w": "важное", "i": "инфо", "d": "отладка"}
+    return "\n".join(time.strftime("%d.%m %H:%M:%S", time.localtime(x["t"] / 1000)) + f"  {lvt.get(x['lv'], 'инфо')}  {'ядро' if x['src'] == 'core' else 'программа'}  " + x["m"] for x in items)
+
+
+def mask_hosts():
+    hs = {h for x in ST.srvs for h, _ in ends(x)}
+    hs |= {urllib.parse.urlsplit(x.get("url") or "").hostname or "" for x in ST.subs}
+    return [h for h in hs if h]
+
+
+def log_save(text):
+    """«Поделиться» на ПК: файл в «Загрузках» и открыть папку"""
+    d = os.path.join(HOME, "Downloads")
+    if not os.path.isdir(d): d = HOME
+    f = os.path.join(d, time.strftime("niiiiii-log-%Y%m%d-%H%M.txt"))
+    with open(f, "w", encoding="utf-8") as o: o.write(text + "\n")
+    try: subprocess.Popen(["open" if MAC else "xdg-open", d], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError: pass
+    return f
 
 
 # ---------------- прокси системы ----------------
@@ -478,10 +812,10 @@ class Core:
             if not xr: return "не найдено ядро Xray: запустите установку заново"
             st.set["line"] = srvkey(sv); st.set["api"] = free_port(); st.save()
             cfg = build(st, sv); f = P("run.json"); jsave("run.json", cfg)
-            env = dict(os.environ, XRAY_LOCATION_ASSET=os.path.dirname(xr) if os.path.exists(os.path.join(os.path.dirname(xr), "geoip.dat")) else P("bin"))
+            env = dict(os.environ, XRAY_LOCATION_ASSET=asset_dir(xr, cur_prof(st, sv)))
             t = run(xr, "run", "-test", "-config", f, t=20)
             if not t or t.returncode != 0: return "конфиг не принят: " + ((t.stdout + t.stderr)[-300:] if t else "ядро не запустилось")
-            s._stop(); rotate("xray.log"); s.root = False
+            s._stop(); rotate("xray.log"); rotate("access.log"); s.root = False
             if st.set.get("tun"):
                 cmd = [xr, "run", "-config", f]
                 if os.geteuid() != 0:
@@ -553,7 +887,7 @@ class Core:
         try: os.remove(P("state.json"))
         except OSError: pass
         s.on = False
-        if err: log("не включилось:", err)
+        if err: log("не включилось:", err, lv="e")
         return err
 
     def reconnect(s):
@@ -710,7 +1044,11 @@ def sub_loop():
     time.sleep(20)
     while True:
         try: sub_due()
-        except Exception as e: log(f"автообновление подписок: {e}")
+        except Exception as e: log(f"автообновление подписок: {e}", lv="w")
+        try:
+            e = geo_fetch(cur_prof(ST))
+            if e: log("базы списков:", e, lv="w")
+        except Exception as e: log("базы списков:", e, lv="w")
         time.sleep(600)
 
 
@@ -742,7 +1080,7 @@ def real_delay(sv, ifn=None):
     import copy, tempfile
     xr = xray_path()
     if not xr: return None
-    st2 = copy.copy(ST); st2.set = dict(ST.set, mode="global")
+    st2 = copy.copy(ST); st2.set = dict(ST.set, mode="global", route={"cur": "all", "my": []})
     c = build(st2, sv); prt = free_port(); user, pw = secrets.token_hex(6), secrets.token_hex(16)
     c["inbounds"] = [{"tag": "rd-in", "protocol": "http", "listen": "127.0.0.1", "port": prt, "settings": {"accounts": [{"user": user, "pass": pw}]}}]
     for k in ("api", "stats", "policy"): c.pop(k, None)
@@ -755,7 +1093,7 @@ def real_delay(sv, ifn=None):
             if "dialerProxy" not in so: so["interface"] = ifn
     fd, f = tempfile.mkstemp(prefix="nc-rd-", suffix=".json"); os.close(fd)
     with open(f, "w", encoding="utf-8") as h: json.dump(c, h)
-    env = dict(os.environ, XRAY_LOCATION_ASSET=os.path.dirname(xr) if os.path.exists(os.path.join(os.path.dirname(xr), "geoip.dat")) else P("bin"))
+    env = dict(os.environ, XRAY_LOCATION_ASSET=asset_dir(xr, cur_prof(ST, sv)))
     p = subprocess.Popen([xr, "run", "-config", f], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
         for _ in range(30):
@@ -797,9 +1135,17 @@ def state():
     st = ST; subs = []
     for sb in st.subs:
         subs.append({**{k: sb.get(k) for k in ("id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support")}, "ours": ours(sb.get("url") or "")})
-    return {"ver": VER, "os": OS_NAME, "on": CORE.on, "since": CORE.since, "line": st.set.get("line"), "set": {k: st.set.get(k) for k in ("mode", "tun", "socks", "http", "hwid", "auto", "autoupd", "rules")}, "upd": UPD,
+    return {"ver": VER, "os": OS_NAME, "on": CORE.on, "since": CORE.since, "line": st.set.get("line"), "set": {k: st.set.get(k) for k in ("mode", "tun", "socks", "http", "hwid", "auto", "autoupd", "rules", "route", "logv")}, "upd": UPD,
             "subs": subs, "srvs": [{"key": srvkey(x), "name": x["name"], "kind": x.get("kind", ""), "sub": x["sub"], "ping": PINGS.get(srvkey(x)), "real": srvkey(x) in REAL} for x in st.srvs],
-            "core": bool(xray_path()), "pinged": PINGED}
+            "core": bool(xray_path()), "pinged": PINGED, "subroute": next((x["routing"] for x in st.subs if x.get("routing")), None), "geo": geo_info()}
+
+
+def geo_info():
+    """1.2.0: базы выбранного профиля для экрана: есть ли свои адреса и когда скачаны (мс, 0 — встроенные)"""
+    try:
+        d = geo_dir(cur_prof(ST))[0]; f = os.path.join(d, "geosite.dat") if d else ""
+        return {"own": bool(d), "t": int(os.path.getmtime(f) * 1000) if f and os.path.exists(f) else 0}
+    except Exception: return {"own": False, "t": 0}
 
 
 PINGED = False                       # первый замер закончен; до него в окне «…», а не «нет связи»
@@ -863,15 +1209,34 @@ class H(BaseHTTPRequestHandler):
             if not err: threading.Thread(target=sub_due, args=(True,), daemon=True).start()     # 12.12: и подписку свежей, вдруг ключ сменился
         elif p == "/api/disconnect": CORE.disconnect()
         elif p == "/api/set":
-            if a.get("mode") in ("sub", "split", "global"): ST.set["mode"] = a["mode"]
+            if a.get("mode") in ("sub", "split", "global"):
+                ST.set["mode"] = a["mode"]; ST.set["route"] = {**(ST.set.get("route") or {"my": []}), "cur": {"split": "blocked", "global": "all"}.get(a["mode"], "sub")}
+            if isinstance(a.get("route"), dict):
+                rr, e = rcheck(a["route"])
+                if e: return s.send(200, {"err": e})
+                ST.set["route"] = rr; ST.set["mode"] = {"blocked": "split", "all": "global"}.get(rr["cur"], "sub")
             for k in ("tun", "hwid", "auto", "autoupd"):
                 if k in a: ST.set[k] = bool(a[k])
             if isinstance(a.get("rules"), dict): ST.set["rules"] = {k: str(a["rules"].get(k) or "")[:100000] for k in ("proxy", "direct", "block")}
             ST.save()
-            if CORE.on and ("mode" in a or "tun" in a or "rules" in a): err = CORE.reconnect()
+            if CORE.on and ("mode" in a or "tun" in a or "rules" in a or "route" in a): err = CORE.reconnect()
+        elif p == "/api/rimport":
+            pr, e = rimport(a.get("text"))
+            return s.send(200, {"err": RERR.get(e, e)} if e else {"profile": pr})
+        elif p == "/api/rexport":
+            pr = next((x for x in (ST.set.get("route") or {}).get("my", []) if x.get("id") == a.get("id")), None)
+            return s.send(200, {"link": rexport(pr)} if pr else {"err": "нет такого профиля"})
         elif p == "/api/stats": return s.send(200, CORE.stats() or {})
-        elif p == "/api/log":
-            return s.send(200, {"log": "\n".join(tail("app.log").splitlines()[-150:])})
+        elif p == "/api/log":            # 1.2.0: записи с уровнем, поиск; copy — текст с вырезанным, save — файл в «Загрузках»
+            it = log_pick(a.get("lv") or "i", a.get("q"))
+            if a.get("copy") or a.get("share"):           # share на ПК — файл в «Загрузках», на Android — окно «Поделиться»
+                txt = rmask(log_text(it), mask_hosts())
+                return s.send(200, {"text": txt} if a.get("copy") else {"file": log_save(txt)})
+            return s.send(200, {"items": it[-500:], "logv": ST.set.get("logv") or 0, "log": log_text(it[-150:])})
+        elif p == "/api/logv": err = logv_set(bool(a.get("on")))
+        elif p == "/api/geo":
+            err = geo_fetch(cur_prof(ST), force=True)
+            if not err and CORE.on: err = CORE.reconnect()
         elif p == "/api/check":
             # заблокированный сайт идёт через выход, обычный на входе может уйти напрямую из России: проверяем оба
             pr = urllib.request.ProxyHandler({"https": f"http://127.0.0.1:{ST.set['http']}"}) if CORE.on and not ST.set.get("tun") else urllib.request.ProxyHandler({})
@@ -928,7 +1293,7 @@ def main():
     url = f"http://127.0.0.1:{prt}/?k={TOKEN}"; log("окно:", f"127.0.0.1:{prt}")
     print("Niiiiii Connect:", url, flush=True)
     threading.Thread(target=ping_all, daemon=True).start()
-    threading.Thread(target=upd_loop, daemon=True).start(); threading.Thread(target=sub_loop, daemon=True).start()
+    threading.Thread(target=upd_loop, daemon=True).start(); threading.Thread(target=sub_loop, daemon=True).start(); threading.Thread(target=logv_loop, daemon=True).start()
     if (ST.set.get("auto") or "--connect" in a) and ST.srvs: threading.Thread(target=lambda: log("автоподключение:", CORE.connect() or "ок"), daemon=True).start()
     if "--no-browser" not in a: threading.Timer(0.4, open_window, [url]).start()
     try: srv.serve_forever()
