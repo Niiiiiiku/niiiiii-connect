@@ -319,6 +319,9 @@ public class MainActivity extends Activity {
      *  force — кнопка «Проверить»: и при выключенном автообновлении, ошибка в updErr */
     void updCheck(boolean force) {
         try {
+            // 23.12: скачанные обновления не новее текущей версии убрать, иначе их можно поставить снова (1.2.0 считала себя 1.1.20)
+            java.io.File[] old = getCacheDir().listFiles((d, n) -> n.startsWith("NiiiiiiConnect-") && n.endsWith(".apk"));
+            if (old != null) for (java.io.File f : old) if (!newer(f.getName().substring(15, f.getName().length() - 4), Core.VER)) f.delete();
             if (!force && (!core.set.optBoolean("autoupd", true) || System.currentTimeMillis() - updChecked < 3600_000L)) return;
             updChecked = System.currentTimeMillis(); updErr = null;
             String v = latest();

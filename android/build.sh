@@ -5,6 +5,7 @@ set -e; cd "$(dirname "$0")"; PY=${PY:-python3}
 SDK=${ANDROID_SDK:-$HOME/Android/sdk}; BT=$SDK/build-tools/35.0.0; JAR=$SDK/platforms/android-35/android.jar
 LIBS=${LIBS:-$HOME/Android/libs}; KEYSTORE=${KEYSTORE:-$HOME/Android/niiiiii-release.jks}
 V=$(grep -oP 'versionName="\K[^"]+' AndroidManifest.xml)
+CV=$(grep -oP 'String VER = "\K[^"]+' src/com/niiiiii/connect/Core.java); [ "$CV" = "$V" ] || { echo "!! версия в Core.java ($CV) не равна versionName ($V)"; exit 1; }   # 23.12: 1.2.0 вышла с VER 1.1.20
 EXE=; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=.exe; BAT=.bat ;; esac
 rm -rf out/build; mkdir -p out/build/{res,classes,dex,aar,apk}
 cp ../desktop/ui.html assets/ui.html
