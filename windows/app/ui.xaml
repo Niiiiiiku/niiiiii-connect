@@ -540,9 +540,7 @@
                 <Ellipse.Stroke><LinearGradientBrush StartPoint="0,0" EndPoint="1,1" Opacity="0.55"><GradientStop Color="#8B7CF6" Offset="0"/><GradientStop Color="#33FFFFFF" Offset="0.5"/><GradientStop Color="#C0608A" Offset="1"/></LinearGradientBrush></Ellipse.Stroke>
               </Ellipse>
               <Ellipse x:Name="PowerOn" Width="122" Height="122" Fill="{StaticResource Grad}" Opacity="0" IsHitTestVisible="False"/>
-              <Ellipse x:Name="PowerSpin" Width="138" Height="138" Stroke="#B5A8FF" StrokeThickness="2.5" StrokeDashArray="12 36" StrokeDashCap="Round" Opacity="0" RenderTransformOrigin="0.5,0.5">
-                <Ellipse.RenderTransform><RotateTransform x:Name="SpinRot"/></Ellipse.RenderTransform>
-              </Ellipse>
+              <Viewbox x:Name="PowerWave" Width="92" Height="92" Opacity="0" IsHitTestVisible="False"/>
               <Viewbox Width="46" Height="46" IsHitTestVisible="False">
                 <Path x:Name="PowerIcon" Width="100" Height="100" Data="M 50,10 L 50,46 M 29,24 A 32,32 0 1 0 71,24" Stroke="#B9B3C8" StrokeThickness="9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
               </Viewbox>

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.3.1: первый кадр — логотип на тёмном, а не серый экран -->
+<resources><color name="boot">#141219</color><style name="App" parent="@android:style/Theme.DeviceDefault.NoActionBar"><item name="android:windowBackground">@drawable/boot</item><item name="android:statusBarColor">@color/boot</item><item name="android:navigationBarColor">@color/boot</item></style></resources>

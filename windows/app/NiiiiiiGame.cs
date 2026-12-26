@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
 
 namespace NiiiiiiGame
 {
@@ -86,17 +86,36 @@ namespace NiiiiiiGame
             g.Children.Add(marks);
             return new Viewbox { Width = size, Height = size, Child = g };
         }
-        static Canvas Bars(Brush b)
+        // люди (26.12): в центре ближе, по бокам дальше; от центра, верх, низ, радиус головы, ширина — числа из design/mark.py
+        static readonly double[][] People = { new[] { -35.5, 43, 85, 5, 8 }, new[] { -23, 36, 92, 6.5, 10.4 }, new[] { -8.4, 28.5, 99.5, 8.2, 13.2 }, new[] { 8.4, 28.5, 99.5, 8.2, 13.2 }, new[] { 23, 36, 92, 6.5, 10.4 }, new[] { 35.5, 43, 85, 5, 8 } };
+        public static Canvas Bars(Brush b)
         {
-            var c = new Canvas { Width = 128, Height = 128 }; int[] h = { 22, 30, 36, 36, 30, 22 };
-            const double bw = 10.5, gap = 4.3, x0 = 21.75, r = 6.51, top = 38.4, by = 56.42;
-            for (int i = 0; i < 6; i++)
+            var c = new Canvas { Width = 128, Height = 128 };
+            foreach (var m in People)
             {
-                double x = x0 + i * (bw + gap);
-                var e = new Ellipse { Width = r * 2, Height = r * 2, Fill = b }; Canvas.SetLeft(e, x + bw / 2 - r); Canvas.SetTop(e, top); c.Children.Add(e);
-                var q = new Rectangle { Width = bw, Height = h[i] * 1.35, RadiusX = bw / 2, RadiusY = bw / 2, Fill = b }; Canvas.SetLeft(q, x); Canvas.SetTop(q, by); c.Children.Add(q);
+                double x = 64 + m[0], r = m[3], t = m[1] + 2.62 * r, w = m[4];
+                var e = new Ellipse { Width = r * 2, Height = r * 2, Fill = b }; Canvas.SetLeft(e, x - r); Canvas.SetTop(e, m[1]); c.Children.Add(e);
+                var q = new Rectangle { Width = w, Height = m[2] - t, RadiusX = w / 2, RadiusY = w / 2, Fill = b }; Canvas.SetLeft(q, x - w / 2); Canvas.SetTop(q, t); c.Children.Add(q);
             }
             return c;
+        }
+        // «Волна»: люди по очереди приподнимаются; голова (чётные) — чуть позже и выше тела. on = false — снять анимацию совсем
+        public static void Wave(Canvas c, bool on)
+        {
+            // часы снимаем сами: брошенные BeginAnimation(null) тикают до сборки мусора и тратят процессор (замер 26.12)
+            var old = c.Tag as List<System.Windows.Media.Animation.AnimationClock>; if (on == (old != null)) return;
+            if (old != null) foreach (var k in old) k.Controller.Remove();
+            var run = on ? new List<System.Windows.Media.Animation.AnimationClock>() : null; c.Tag = run;
+            for (int i = 0; i < c.Children.Count; i++)
+            {
+                var t = c.Children[i].RenderTransform as TranslateTransform; if (t == null || t.IsFrozen) c.Children[i].RenderTransform = t = new TranslateTransform();
+                if (!on) { t.ApplyAnimationClock(TranslateTransform.YProperty, null); continue; }
+                bool head = i % 2 == 0; var ks = new KeySpline(.45, 0, .4, 1); double up = head ? -13 : -8;
+                var a = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromSeconds(1.7), RepeatBehavior = RepeatBehavior.Forever, BeginTime = TimeSpan.FromSeconds(i / 2 * .11 + (head ? .05 : 0)) };
+                a.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromPercent(0))); a.KeyFrames.Add(new SplineDoubleKeyFrame(up, KeyTime.FromPercent(.25), ks));
+                a.KeyFrames.Add(new SplineDoubleKeyFrame(0, KeyTime.FromPercent(.55), ks)); a.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromPercent(1)));
+                var ck = a.CreateClock(); run.Add(ck); t.ApplyAnimationClock(TranslateTransform.YProperty, ck);
+            }
         }
         // флаги стран рисуем сами (эмодзи-флаги Windows не показывает); A — «Авто»: глобус на градиенте бренда
         public static ImageSource Flag(string code)
@@ -455,7 +474,7 @@ namespace NiiiiiiGame
         readonly ObservableCollection<AppView> Apps = new ObservableCollection<AppView>(); readonly Dictionary<string, ImageSource> icons = new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
  string listShown = "proxy"; bool updating; DateTime applyAt = DateTime.MaxValue;
         Button CheckBtn, PingBtn, ReloadBtn;
-        Ellipse PowerSpin; RotateTransform SpinRot; ScaleTransform PowerScale; TextBlock ChipModeText;
+        Viewbox PowerWave; Canvas WaveMen; bool spin; ScaleTransform PowerScale; TextBlock ChipModeText;
         Image ExitFlag; Path ChartFill, ChartDown, ChartUp; Grid Chart; CheckBox OptTray; TranslateTransform SheetMove;
         readonly List<double> HistDown = new List<double>(), HistUp = new List<double>();
         WF.NotifyIcon Tray; MenuItem TrayToggle; ContextMenu TrayMenu; bool discordOn, acrylic;
@@ -484,7 +503,7 @@ namespace NiiiiiiGame
             ListProxy = F<RadioButton>("ListProxy"); ListDirect = F<RadioButton>("ListDirect"); ListBlock = F<RadioButton>("ListBlock");
             PingBtn = F<Button>("PingBtn"); ReloadBtn = F<Button>("ReloadBtn"); Sheet = F<Grid>("Sheet"); SheetPanel = F<Border>("SheetPanel"); SheetTitle = F<TextBlock>("SheetTitle");
             SheetMove = F<TranslateTransform>("SheetMove");
-            PowerSpin = F<Ellipse>("PowerSpin"); SpinRot = F<RotateTransform>("SpinRot"); PowerScale = F<ScaleTransform>("PowerScale");
+            PowerWave = F<Viewbox>("PowerWave"); PowerWave.Child = WaveMen = Ui.Bars(Brushes.White); PowerScale = F<ScaleTransform>("PowerScale");
             ChipModeText = F<TextBlock>("ChipModeText");
             ExitFlag = F<Image>("ExitFlag"); ExitSub = F<DockPanel>("ExitSub"); ExitSubPre = F<TextBlock>("ExitSubPre"); ExitSubText = F<TextBlock>("ExitSubText");
             ChartFill = F<Path>("ChartFill"); ChartDown = F<Path>("ChartDown"); ChartUp = F<Path>("ChartUp"); Chart = F<Grid>("Chart"); OptTray = F<CheckBox>("OptTray");
@@ -497,8 +516,8 @@ namespace NiiiiiiGame
             W.SourceInitialized += (s, e) => Glass.Apply(W, acrylic);
             // 11.12: после перезагрузки окно из автозапуска (спрятано в значок до первой отрисовки, видеокарта ещё не готова) показывалось пустым —
             // при каждом показе и разворачивании окно заново накладывает подложку и перерисовывается (сдвиг ширины на 1 пиксель пересоздаёт картинку)
-            W.IsVisibleChanged += (s, e) => { if (W.IsVisible) Repaint(acrylic); };
-            W.StateChanged += (s, e) => { if (W.WindowState != WindowState.Minimized && W.IsVisible) Repaint(acrylic); };
+            W.IsVisibleChanged += (s, e) => { if (W.IsVisible) Repaint(acrylic); Wave(); };
+            W.StateChanged += (s, e) => { if (W.WindowState != WindowState.Minimized && W.IsVisible) Repaint(acrylic); Wave(); };
             // 12.12 (владелец: «после сна снова окно прозрачное, надо заново открывать через трей»): окно, открытое во время сна, блокировки
             // или смены экрана, видеокарта теряет, а показа заново нет — перерисовываем, как при открытии из значка: сразу, через 2 и 6 секунд
             Action wake = () => { foreach (var ms in new[] { 300, 2000, 6000 }) Task.Delay(ms).ContinueWith(_ => Repaint(acrylic)); };
@@ -1700,9 +1719,11 @@ namespace NiiiiiiGame
         void Nav(bool v) { F<Ellipse>("NavDot").Fill = v ? Ui.Good : Ui.Edge; var t = F<TextBlock>("NavState"); t.Text = v ? "Подключено" : "Отключено"; t.Foreground = v ? Ui.Fg : Ui.Mut; }
         void Spin(bool v)
         {
-            if (v) { PowerSpin.Opacity = 1; SpinRot.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.1)) { RepeatBehavior = RepeatBehavior.Forever }); }
-            else { PowerSpin.Opacity = 0; SpinRot.BeginAnimation(RotateTransform.AngleProperty, null); }
+            if (spin == v) return;
+            spin = v; Fade(PowerWave, v ? 1 : 0, 260); Fade(PowerIcon, v ? 0 : 1, 260); Wave();
         }
+        // «Волна» идёт, только пока подключаемся и окно видно: в трее и свёрнутом виде процессор не тратит; системное «без анимации» — знак стоит
+        void Wave() { Ui.Wave(WaveMen, spin && W.IsVisible && W.WindowState != WindowState.Minimized && SystemParameters.ClientAreaAnimation); }
         void Scale(double k)
         {
             var a = new DoubleAnimation(k, TimeSpan.FromMilliseconds(140)) { EasingFunction = new QuadraticEase() };
@@ -3047,6 +3068,7 @@ namespace NiiiiiiGame
         async Task Shot()
         {
             string path = Args[Array.IndexOf(Args, look ? "--look" : "--shot") + 1]; int ti = Array.IndexOf(Args, "--tab"); int tab = ti >= 0 ? int.Parse(Args[ti + 1]) : 0;
+            if (Array.IndexOf(Args, "--busy") >= 0) SetBusy("Подключение…");     // 26.12: снимок «Волны»
             if (Array.IndexOf(Args, "--upd") >= 0) { updVer = "1.1.18"; updSetup = "x"; UpdAsk(); }     // 13.12: снимок полосы обновления
             if (Array.IndexOf(Args, "--cfg") >= 0) { var l0 = Selected() ?? Lines.FirstOrDefault(); var sv0 = l0 == null ? null : St.Srvs.FirstOrDefault(x => x.Key == l0.Key); string g0; if (sv0 != null) System.IO.File.WriteAllText(path + ".json", Store.Json(St.Build(sv0, MakeOpt(), out g0)), new UTF8Encoding(false)); }     // 13.12: конфиг выбранного сервера — для проверки правил
             if (Array.IndexOf(Args, "--delay") >= 0)      // 13.12: проверка реальной задержки на настоящих серверах — путь.txt: имя, мс, сколько шёл замер

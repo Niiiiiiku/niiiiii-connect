@@ -30,6 +30,11 @@ public class MainActivity extends Activity {
     // 11.12, 1.1.10: обновление — {ver, ready, busy, err}; APK скачивается сам на Wi‑Fi, ставит человек (так требует Android)
     static final String REPO = "Niiiiiiku/niiiiii-connect"; static volatile JSONObject upd = new JSONObject(); static volatile long updChecked; static volatile String updErr; static volatile boolean subLoop;
 
+    android.widget.ImageView splash;
+    void booted() {
+        final android.widget.ImageView v = splash; if (v == null) return; splash = null;
+        v.animate().alpha(0).setDuration(300).withEndAction(() -> { if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v); });
+    }
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         core = Core.get(this); current = this;
@@ -60,6 +65,11 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(null);
         web.addJavascriptInterface(new Bridge(), "NC");
         setContentView(frame);
+        // «Волна», пока грузится страница; снимает её сама страница (booted). Поверх всего окна, чтобы логотип не сдвинулся с места, где стоял фоном
+        splash = new android.widget.ImageView(this); splash.setScaleType(android.widget.ImageView.ScaleType.CENTER); splash.setBackgroundColor(Color.parseColor("#141219")); splash.setImageResource(R.drawable.wave);
+        ((android.view.ViewGroup) getWindow().getDecorView()).addView(splash, new android.view.ViewGroup.LayoutParams(-1, -1));
+        if (splash.getDrawable() instanceof android.graphics.drawable.Animatable) ((android.graphics.drawable.Animatable) splash.getDrawable()).start();
+        ui.postDelayed(this::booted, 8000);
         web.loadUrl("file:///android_asset/ui.html");
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         pool.submit(() -> { core.pingAll(); refresh(); });
@@ -67,9 +77,32 @@ public class MainActivity extends Activity {
         if (!subLoop) { subLoop = true; final android.content.Context app = getApplicationContext(); new Thread(() -> { while (true) { subAuto(app, false); geoAuto(app);
             try { Thread.sleep(600_000L); } catch (InterruptedException e) { return; } } }, "sub-auto").start(); }   // 12.12: подписки сами раз в час (Core.updateDue)
         deep = deepUrl(getIntent());
+        pool.submit(this::inkey);
         // «Подключаться при запуске»: разрешение на VPN уже дано — включаем сразу
         if (core.set.optBoolean("auto") && !NcVpn.on && core.srvs.length() > 0 && VpnService.prepare(this) == null) { Core.note("автоподключение"); startVpn(); }
     }
+    /** 1.3.0: файл из кабинета несёт подписку в себе: добавить её, спросить разрешение Android и включиться. Одна и та же подписка — один раз */
+    static final java.util.concurrent.atomic.AtomicBoolean keying = new java.util.concurrent.atomic.AtomicBoolean();      // при первом запуске WebView пересоздаёт окно: без этого разрешение спрашивалось дважды
+    void inkey() {
+        if (!keying.compareAndSet(false, true)) return;
+        try { inkey1(); } finally { keying.set(false); }
+    }
+    void inkey1() {
+        String u = Boot.inkey(this), h = u == null ? "" : Core.sha(u).substring(0, 16);
+        if (u == null || !Core.ours(u) || h.equals(core.set.optString("inkey"))) return;
+        try {
+            String e = null;
+            for (int i = 0; i < 3; i++) { e = core.add(u); if (e == null) break; Thread.sleep(2000); }
+            if (e != null) { Core.note("подписка из файла: " + e, "e"); return; }      // нет сети — повтор при следующем открытии
+            core.set.put("inkey", h).put("auto", true).put("paused", false); core.save(); Core.note("подписка из файла добавлена"); refresh();
+            Thread.sleep(300);
+            MainActivity a = current; if (a != null) a.ui.post(a::ask);       // спрашивает последнее окно, а не то, что уже закрыто
+        } catch (Exception x) { Core.note("подписка из файла: " + x, "e"); }
+    }
+    boolean front; static volatile boolean askLater;      // Android 13+ сначала спрашивает про уведомления: разрешение на подключение — когда окно снова впереди
+    @Override protected void onPause() { front = false; super.onPause(); }
+    void ask() { askLater = !front; if (askLater) return; try { Intent p = VpnService.prepare(this); if (p != null) startActivityForResult(p, 8); else pool.submit(this::first); } catch (Exception x) { Core.note("разрешение: " + x, "e"); } }
+    void first() { try { startVpn(); waitOn(); } catch (Exception ignored) { } refresh(); core.pingAll(); refresh(); }
     static volatile MainActivity current;       // открытое окно: ему сообщают о новых подписках
     @Override protected void onDestroy() {
         if (current == this) current = null;
@@ -120,6 +153,7 @@ public class MainActivity extends Activity {
         String err = null; JSONObject extra = null;
         switch (p) {
             case "state": break;
+            case "booted": ui.post(MainActivity.this::booted); return "{}";
             case "add": err = core.add(a.optString("text")); core.pingAll(); break;
             case "update": if (a.optString("id").isEmpty()) err = core.updateAll(); else { JSONObject sb = core.sub(a.optString("id")); if (sb != null) err = core.update(sb); } core.pingAll(); break;   // 12.12: и одна подписка
             case "rmsrv": core.removeSrv(a.optString("key")); break;
@@ -237,6 +271,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 8) { if (res == RESULT_OK) pool.submit(this::first); return; }
         if (req != 7 || pendingId == null) return;
         final String id = pendingId; pendingId = null;
         if (res == RESULT_OK) pool.submit(() -> { String e; try { startVpn(); e = waitOn(); } catch (Exception x) { e = x.getMessage(); } done(id, withState(e)); });
@@ -333,7 +368,8 @@ public class MainActivity extends Activity {
         } catch (Exception e) { updErr = String.valueOf(e.getMessage()); Core.note("проверка обновлений: " + e.getMessage()); }
     }
     @Override protected void onResume() {
-        super.onResume(); if (core != null) pool.submit(() -> { updCheck(false); subAuto(this, false); });
+        super.onResume(); front = true; if (askLater) ui.postDelayed(() -> { if (front && askLater) ask(); }, 400);
+        if (core != null) pool.submit(() -> { updCheck(false); subAuto(this, false); });
         // 12.12: страница не отвечает после сна — загрузить заново (иначе пустое окно до перезапуска)
         if (web != null) { final boolean[] ok = {false}; web.evaluateJavascript("typeof draw", r -> ok[0] = true);
             ui.postDelayed(() -> { if (!ok[0] && web != null) { core.note("страница не ответила после сна — перезагружаю"); web.reload(); } }, 2500); }
