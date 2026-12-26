@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.3.1"
+VER = "1.3.4"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -372,13 +372,13 @@ def risip(s): return bool(R_IP4.match(s) or R_IP6.match(s)) and "/" not in s
 def rdoh(u): return u if u.lower().startswith("https://") else ""
 
 
-def rdns(p):
-    """DNS ядра из профиля: местный (DoU/DoH) для российских имён, остальное — через сервер"""
+def rdns(p, near=()):
+    """DNS ядра из профиля: местный (DoU/DoH) для российских имён и сайта поставщика (near), остальное — через сервер"""
     loc = rdoh(rstr(p, "DomesticDNSDomain")) if rstr(p, "DomesticDNSType").lower() == "doh" else ""
     loc = loc or rstr(p, "DomesticDNSIP") or rstr(p, "DomesticDns") or "77.88.8.8"
     if rstr(p, "RemoteDNSType").lower() == "dou": rem = rstr(p, "RemoteDNSIP") or "1.1.1.1"
     else: rem = rdoh(rstr(p, "RemoteDNSDomain")) or rstr(p, "RemoteDns") or "https://1.1.1.1/dns-query"
-    d = {"servers": [{"address": loc, "domains": list(R_RU), "skipFallback": True}, rem], "queryStrategy": "UseIPv4"}
+    d = {"servers": [{"address": loc, "domains": list(R_RU) + list(near), "skipFallback": True}, rem], "queryStrategy": "UseIPv4"}
     h = (p or {}).get("DnsHosts")
     if isinstance(h, dict):
         h = {str(k): v for k, v in h.items() if isinstance(v, str) and v.strip()}
@@ -430,7 +430,7 @@ def rpick(inp):
 
 def route(inp):
     """вход: cur, my, sub (профиль подписки), json (сервер со своими правилами), json_rules (без inboundTag), json_ds, own {block,direct,proxy},
-    ends (адреса входов), tags {proxy: "o:x"|"b:x", direct, block, dns}, mid и apps (правила платформы).
+    ends (адреса входов), near (имена сайта поставщика, см. near()), tags {proxy: "o:x"|"b:x", direct, block, dns}, mid и apps (правила платформы).
     Ответ: rules, dns (None — оставить DNS сервера), domainStrategy"""
     tg = inp.get("tags") or {}; proxy = tg.get("proxy") or "o:proxy"
     direct, block, dnsout = "o:" + (tg.get("direct") or "direct"), "o:" + (tg.get("block") or "block"), tg.get("dns") or "dns-out"
@@ -439,6 +439,8 @@ def route(inp):
     out = []
     eh = list(dict.fromkeys(str(h).strip().strip("[]") for h in inp.get("ends") or [] if str(h).strip().strip("[]")))
     eip = [h for h in eh if R_IP4.match(h) or ":" in h]; edom = ["full:" + h.lower() for h in eh if h not in eip]
+    nr = list(dict.fromkeys("full:" + h.lower() for h in inp.get("near") or [] if isinstance(h, str) and h))     # 1.3.4: сайт поставщика — напрямую в любом режиме: нужен, когда сервер не отвечает
+    edom = list(dict.fromkeys(edom + nr))
     if edom: out.append(rule(direct, dom=edom))
     if eip: out.append(rule(direct, ip=eip))
     out += [r for r in inp.get("mid") or [] if isinstance(r, dict)]
@@ -463,7 +465,7 @@ def route(inp):
             if ip: out.append(rule(t, ip=ip))
         out += [rule(direct, ip=["geoip:private"]), {**rule(proxy if rstr(p, "GlobalProxy", "true").lower() == "true" else direct), "network": "tcp,udp"}]
     jds = inp.get("json_ds") if inp.get("json") and not mine and inp.get("json_ds") in R_DS else None
-    return {"rules": out, "dns": None if inp.get("json") and not mine else rdns(p), "domainStrategy": jds or rds(p)}
+    return {"rules": out, "dns": None if inp.get("json") and not mine else rdns(p, nr), "domainStrategy": jds or rds(p)}
 
 
 def rmigrate(s):
@@ -565,6 +567,19 @@ def rmask(text, hosts=()):
     return s
 
 
+def near(subs):
+    """1.3.4: имена сайта поставщика: full:<имя> из DirectSites профиля подписки, равные узлу её ссылки или его родителю. Чужие имена профиль сюда не добавит"""
+    r = []
+    for x in subs:
+        try: h = (urllib.parse.urlsplit(x.get("url") or "").hostname or "").lower()
+        except ValueError: continue
+        ds = (x.get("routing") or {}).get("DirectSites")
+        for s in ds if h and isinstance(ds, list) else []:
+            n = s[5:].lower() if isinstance(s, str) and s.startswith("full:") else ""
+            if "." in n and ("." + h).endswith("." + n): r.append(n)
+    return list(dict.fromkeys(r))
+
+
 def build(st, sv):
     sb = st.sub(sv["sub"]) or {}; prof = sb.get("routing") or next((x["routing"] for x in st.subs if x.get("routing")), None)
     rs = st.set.get("route") or {"cur": "sub", "my": []}; rules = []
@@ -587,7 +602,7 @@ def build(st, sv):
     rt = c["routing"]
     # 1.2.0: правила собирает route() — одинаково с Android и Windows (tests/routing/cases.json)
     r = route({"cur": rs.get("cur"), "my": rs.get("my"), "sub": prof, "json": bool(sv.get("json")), "json_rules": rules, "json_ds": rt.get("domainStrategy") or "",
-               "own": st.set.get("rules") or {}, "ends": [h for x in st.srvs for h, _ in ends(x)],
+               "own": st.set.get("rules") or {}, "ends": [h for x in st.srvs for h, _ in ends(x)], "near": near(st.subs),
                "tags": {"proxy": proxy, "direct": direct, "block": block, "dns": dnsout}})
     rt["rules"] = [{"type": "field", "inboundTag": ["api-in"], "outboundTag": "api"}] + r["rules"]
     rt["domainStrategy"] = r["domainStrategy"]
@@ -1134,7 +1149,7 @@ def delay_all():
 def state():
     st = ST; subs = []
     for sb in st.subs:
-        subs.append({**{k: sb.get(k) for k in ("id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support")}, "ours": ours(sb.get("url") or "")})
+        subs.append({**{k: sb.get(k) for k in ("id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support", "announce")}, "ours": ours(sb.get("url") or "")})
     return {"ver": VER, "os": OS_NAME, "on": CORE.on, "since": CORE.since, "line": st.set.get("line"), "set": {k: st.set.get(k) for k in ("mode", "tun", "socks", "http", "hwid", "auto", "autoupd", "rules", "route", "logv")}, "upd": UPD,
             "subs": subs, "srvs": [{"key": srvkey(x), "name": x["name"], "kind": x.get("kind", ""), "sub": x["sub"], "ping": PINGS.get(srvkey(x)), "real": srvkey(x) in REAL} for x in st.srvs],
             "core": bool(xray_path()), "pinged": PINGED, "subroute": next((x["routing"] for x in st.subs if x.get("routing")), None), "geo": geo_info()}

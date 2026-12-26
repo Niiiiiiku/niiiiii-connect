@@ -470,6 +470,8 @@
           <TextBlock x:Name="PageTitle" FontSize="16" FontWeight="SemiBold" Margin="6,0,0,1" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <!-- 1.3.4: кабинет поставщика (profile-web-page-url); нет ссылки — кнопки нет -->
+          <Button x:Name="CabBtn" Style="{StaticResource Chrome}" Content="&#xE77B;" FontSize="13" ToolTip="Кабинет" Visibility="Collapsed"/>
           <Button x:Name="SetBtn" Style="{StaticResource Chrome}" Content="&#xE713;" FontSize="13" ToolTip="Настройки"/>
           <Button x:Name="MinBtn" Style="{StaticResource Chrome}" Content="&#xE921;" ToolTip="Свернуть"/>
           <Button x:Name="MaxBtn" Style="{StaticResource Chrome}" Content="&#xE922;" FontSize="11" ToolTip="Развернуть"/>
@@ -547,6 +549,15 @@
             </Grid>
             <TextBlock x:Name="StatusText" Text="Отключено" FontSize="22" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" HorizontalAlignment="Center"/>
             <TextBlock x:Name="SubText" Text="Нажмите, чтобы подключиться" Foreground="#9F99B0" HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+            <StackPanel x:Name="CabHint" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0" Visibility="Collapsed">
+              <TextBlock x:Name="CabHintText" Foreground="#F2B53A" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,12,0"/>
+              <Button x:Name="CabHintBtn" Style="{StaticResource Btn}" Height="32">
+                <StackPanel Orientation="Horizontal" Margin="-4,-3">
+                  <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#B9B3C8" VerticalAlignment="Center"/>
+                  <TextBlock Text="Кабинет" FontSize="12.5" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
             <Grid x:Name="Stats" Margin="0,12,0,0" Visibility="Collapsed">
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">

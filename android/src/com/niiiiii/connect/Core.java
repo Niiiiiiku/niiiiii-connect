@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.3.1";   // = versionName в AndroidManifest.xml, build.sh сверяет
+    public static final String VER = "1.3.4";   // = versionName в AndroidManifest.xml, build.sh сверяет
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
     // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
@@ -283,6 +283,27 @@ public final class Core {
         for (int i = 0; i < subs.length(); i++) { String e = update(subs.getJSONObject(i)); if (err == null) err = e; }
         return err;
     }
+    /** 1.3.2: сказать кабинету «включено» или «пауза», чтобы кнопка в нём показывала правду. Только своей подписке; не вышло — три попытки */
+    void tell(final boolean on) {
+        new Thread(() -> {
+            for (int n = 0; n < 3 && NcVpn.on == on; n++) {
+                boolean ok = true;
+                for (int i = 0; i < subs.length(); i++) {
+                    JSONObject x = subs.optJSONObject(i); String u = x == null ? "" : x.optString("url"); if (!ours(u) || !set.optBoolean("hwid", true)) continue;
+                    try {
+                        HttpURLConnection q = (HttpURLConnection) new URL(u).openConnection(); q.setConnectTimeout(8000); q.setReadTimeout(8000);
+                        q.setRequestProperty("User-Agent", "NiiiiiiConnect/" + VER + " (Android)"); q.setRequestProperty("X-Hwid", hwid()); q.setRequestProperty("X-Device-OS", "Android");
+                        q.setRequestProperty("X-Ver-OS", Build.VERSION.RELEASE); q.setRequestProperty("X-Device-Model", Build.MANUFACTURER + " " + Build.MODEL);
+                        String d = set.optString("tap"); q.setRequestProperty("X-Nc-State", (on ? "on" : "off") + (d.isEmpty() ? "" : "." + d));
+                        ok &= q.getResponseCode() == 200; q.disconnect();
+                    } catch (Exception e) { ok = false; }
+                }
+                if (ok) return;
+                try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+            }
+        }, "tell").start();
+    }
+
     public String update(JSONObject s) throws JSONException {
         if (MANUAL.equals(s.optString("id"))) return null;
         String body; Map<String, List<String>> h;
@@ -525,8 +546,9 @@ public final class Core {
         if (rs == null) rs = new JSONObject().put("cur", "sub").put("my", new JSONArray());
         JSONArray ends = new JSONArray();
         for (int i = 0; i < srvs.length(); i++) { JSONObject x = srvs.optJSONObject(i); if (x != null) for (String h : endHosts(x)) ends.put(h); }
+        List<String> nr = new ArrayList<>(); for (int i = 0; i < subs.length(); i++) { JSONObject x = subs.optJSONObject(i); if (x != null) Routing.near(x.optString("url"), x.optJSONObject("routing"), nr); }
         JSONObject prof = subProf(sv);
-        return new JSONObject().put("cur", rs.opt("cur") == null ? JSONObject.NULL : rs.opt("cur")).put("my", rs.opt("my") == null ? JSONObject.NULL : rs.opt("my"))
+        return new JSONObject().put("near", new JSONArray(nr)).put("cur", rs.opt("cur") == null ? JSONObject.NULL : rs.opt("cur")).put("my", rs.opt("my") == null ? JSONObject.NULL : rs.opt("my"))
                 .put("sub", prof == null ? JSONObject.NULL : prof).put("json", sv.has("json")).put("json_rules", jsonRules).put("json_ds", jsonDs)
                 .put("own", set.optJSONObject("rules") == null ? new JSONObject() : set.optJSONObject("rules")).put("ends", ends).put("tags", tags);
     }

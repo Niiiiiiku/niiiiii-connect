@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.3.4.0")]
 
 namespace NiiiiiiGame
 {
@@ -537,6 +537,7 @@ namespace NiiiiiiGame
             F<Button>("MinBtn").Click += (s, e) => { if (OptTray.IsChecked == true && !shot) W.Hide(); else W.WindowState = WindowState.Minimized; };
             F<Button>("CloseBtn").Click += (s, e) => W.Close();
             F<Button>("SetBtn").Click += (s, e) => Go(PageSet);
+            foreach (var n in new[] { "CabBtn", "CabHintBtn" }) F<Button>(n).Click += (s, e) => { try { var u = CabUrl(((Button)s).Name == "CabHintBtn"); if (u != "") Process.Start(u); } catch { } };
             F<Button>("BackBtn").Click += (s, e) => Back();
             W.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) { if (Sheet.Visibility == Visibility.Visible) CloseSheet(); else if (CurPage != PageMain) Back(); } };
             W.PreviewMouseDown += (s, e) => { if (e.ChangedButton == MouseButton.XButton1 && CurPage != PageMain) Back(); };
@@ -548,7 +549,7 @@ namespace NiiiiiiGame
             W.Closing += (s, e) => { closing = true; if (!shot) Shutdown(); };
             // пинг обновляется сам раз в 45 с, пока окно открыто
             var pt = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
-            pt.Tick += (s, e) => { if (!shot && W.IsVisible && W.WindowState != WindowState.Minimized && !busy) { PingAll(true); if (F<Border>("RestartBanner").Visibility == Visibility.Visible) ShowStale(); } }; pt.Start();
+            pt.Tick += (s, e) => { if (!shot && W.IsVisible && W.WindowState != WindowState.Minimized && !busy) { PingAll(true); if (on && dead) Check(); if (F<Border>("RestartBanner").Visibility == Visibility.Visible) ShowStale(); } }; pt.Start();
             if (!shot) Boost(Process.GetCurrentProcess(), ProcessPriorityClass.AboveNormal);
             app.SessionEnding += (s, e) => { closing = true; Shutdown(); };
             foreach (var t in new[] { SetGenTab, SetNetTab, SetLogTab }) t.Checked += (s, e) => SetPane();
@@ -964,8 +965,37 @@ namespace NiiiiiiGame
                 return d < 10 ? d.ToString("0.#", new System.Globalization.CultureInfo("ru-RU")) : Math.Round(d).ToString(); };
             return g(u) + " из " + g(t) + " ГБ";
         }
+        // 1.3.4: кабинет поставщика с главного экрана: Telegram без сервера может не открыться, а сайт поставщика идёт напрямую (Routing.Near).
+        // own — только подписка выбранного сервера, иначе и первая, где ссылка есть
+        string CabUrl(bool own)
+        {
+            Func<Sub, bool> ok = x => x != null && Regex.IsMatch(x.Web ?? "", "^https://"); var l = Selected(); var a = l == null ? null : St.Get(l.SubId);
+            if (!ok(a)) a = own ? null : St.Subs.FirstOrDefault(ok);
+            return a == null ? "" : a.Web;
+        }
+        bool dead;      // последняя проверка через включённый сервер не прошла
+        void ShowCab(string demo = null)
+        {
+            F<Button>("CabBtn").Visibility = demo != null || CabUrl(false) != "" ? Visibility.Visible : Visibility.Collapsed;
+            var t = demo ?? ""; var l = Selected();
+            if (demo == null && !shot && l != null && !busy && CabUrl(true) != "")
+            {
+                if (on ? dead : l.Ping == "нет связи" && !l.Udp) t = "Сервер не отвечает";
+                else if (!on && !string.IsNullOrEmpty(St.Get(l.SubId).Error)) t = "Подписка не обновилась";
+            }
+            F<TextBlock>("CabHintText").Text = t; F<StackPanel>("CabHint").Visibility = t != "" ? Visibility.Visible : Visibility.Collapsed;
+            PowerFit(IncyBanner.Visibility == Visibility.Visible);
+        }
+        // кнопка питания меньше: виден баннер INCY или подсказка в низком (запомненном) окне — чтобы список серверов не сжимался в полоску
+        double powerK = 1;
+        void PowerFit(bool incy)
+        {
+            double k = incy ? .8 : F<StackPanel>("CabHint").Visibility == Visibility.Visible && W.ActualHeight < 580 ? .7 : 1;
+            if (k != powerK) { powerK = k; PowerBtn.LayoutTransform = k == 1 ? Transform.Identity : new ScaleTransform(k, k); }
+        }
         void ShowPlan(Sub demo = null)
         {
+            if (!shot) ShowCab();
             Sub x = demo; var l = Selected();
             if (x == null && l != null) { var sv = St.Srvs.FirstOrDefault(y => y.Key == l.Key); if (sv != null) x = St.Get(sv.Sub); }
             Func<Sub, bool> has = y => y.Expire > 0 || y.Total > 0 || !string.IsNullOrWhiteSpace(y.Announce);   // 12.12: и уведомление кабинета
@@ -1401,7 +1431,7 @@ namespace NiiiiiiGame
             incyChecking = false; incyApp = r[0]; incyNow = r[1]; ShowOthers(oth);
             bool app = incyApp, b = incyNow;
             IncyBanner.Visibility = b ? Visibility.Visible : Visibility.Collapsed;
-            PowerBtn.LayoutTransform = b ? new ScaleTransform(.8, .8) : Transform.Identity; PowerBtn.Opacity = b ? .5 : 1;
+            PowerFit(b); PowerBtn.Opacity = b ? .5 : 1;
             if (!on && !busy) SubText.Text = b ? "Сначала закройте INCY" : Lines.Count == 0 ? "Добавьте сервер, чтобы подключиться" : "Нажмите, чтобы подключиться";
             IncyText.Text = app ? "INCY запущен и перехватывает трафик. Закройте его: щёлкните правой кнопкой по значку INCY у часов и выберите «Выход»."
                                 : "Сетевой адаптер INCY ещё активен. Подождите несколько секунд.";
@@ -1474,7 +1504,7 @@ namespace NiiiiiiGame
         }
         async Task Restart()
         {
-            var l = Selected(); if (l == null) return; busy = true; SetBusy("Переключение…");
+            var l = Selected(); if (l == null) return; busy = true; dead = false; SetBusy("Переключение…");
             try
             {
                 int oldSocks = curSocks;
@@ -1596,7 +1626,7 @@ namespace NiiiiiiGame
                 ExitSubText.Text = subLoc != null ? " " + Country(subLoc) : "";
                 ExitSub.Visibility = Visibility.Visible;
             }
-            CheckBtn.IsEnabled = true; TrayText();
+            dead = via && on && b == null; ShowCab(); CheckBtn.IsEnabled = true; TrayText();
         }
         // самопроверка после включения: три адреса через свой прокси; итог — в журнал и в окно
         async void SelfTest()
@@ -1617,7 +1647,7 @@ namespace NiiiiiiGame
             var res = await Task.Run(() => urls.Select(u => { string r = null; for (int i = 0; i < 3; i++) { r = one(u); if (!r.Contains("ОШИБКА")) break; Thread.Sleep(1500); } return r; }).ToList());
             foreach (var r in res) Note("проверка: " + r);
             int bad = res.Count(r => r.Contains("ОШИБКА"));
-            if (bad > 0 && on) { SetExit("Нет связи"); ExitFlag.Visibility = Visibility.Collapsed; ExitSub.Visibility = Visibility.Collapsed; Toast("Нет связи через сервер", "Подробности в журнале"); Toast2("Нет связи через сервер. Попробуйте другой.", true); }
+            if (bad > 0 && on) { dead = true; ShowCab(); SetExit("Нет связи"); ExitFlag.Visibility = Visibility.Collapsed; ExitSub.Visibility = Visibility.Collapsed; Toast("Нет связи через сервер", "Подробности в журнале"); Toast2("Нет связи через сервер. Попробуйте другой.", true); }
             else Check();
         }
         static string Country(string c, bool lower) { var r = Country(c); return lower ? r : r; }
@@ -1633,7 +1663,7 @@ namespace NiiiiiiGame
         }
         void Tick()
         {
-            tick++;
+            tick++; if (!shot) ShowCab();
             if (!shot) { var f = P("add-link.txt"); if (System.IO.File.Exists(f)) { string u = null; try { u = System.IO.File.ReadAllText(f).Trim(); System.IO.File.Delete(f); } catch { } if (u != null) DeepAdd(u); } }
             if (tick % 3 == 0 && !shot) Incy();
             if (on && !busy)
@@ -1698,7 +1728,7 @@ namespace NiiiiiiGame
             F<Border>("RestartBanner").Visibility = Visibility.Collapsed;
             Spin(false); PowerGlow.BeginAnimation(UIElement.OpacityProperty, null); PowerGlow.Opacity = 0;
             Fade(F<Ellipse>("PowerOn"), 0, 260); PowerIcon.Stroke = Ui.Icon;
-            StatusText.Text = "Отключено"; SubText.Text = Lines.Count == 0 ? "Добавьте сервер, чтобы подключиться" : "Нажмите, чтобы подключиться";
+            dead = false; StatusText.Text = "Отключено"; SubText.Text = Lines.Count == 0 ? "Добавьте сервер, чтобы подключиться" : "Нажмите, чтобы подключиться";
             SpDown.Text = "—"; SpUp.Text = "—"; SpTotal.Text = "—"; StatsBox.Visibility = Visibility.Collapsed;
             Pills(); HistDown.Clear(); HistUp.Clear(); DrawChart(); TrayText(); Nav(false);
         }
@@ -3122,6 +3152,7 @@ namespace NiiiiiiGame
             int pi = Array.IndexOf(Args, "--plan");     // --plan 0|1|2: обычный, скоро конец, закончилось; --ann — с уведомлением кабинета
             if (pi >= 0) { int pl = int.Parse(Args[pi + 1]); var ex = DateTimeOffset.Now.Date.AddDays(pl == 0 ? 14 : pl == 1 ? 1 : -2); ShowPlan(new Sub { Id = "demo", Expire = new DateTimeOffset(ex).ToUnixTimeSeconds(), Total = 400L << 30, Down = (pl == 0 ? 120L : pl == 1 ? 345L : 400L) << 30, Web = "https://example.test/account?plan", Announce = Array.IndexOf(Args, "--ann") >= 0 ? "Niiiiii VPS переходит на тарифы: у вас «3 устройства», оплачено до 29 декабря. Дальше оплата по тарифу: кабинет → «Тариф» или бот @example_bot" : null }); }
             if (Array.IndexOf(Args, "--incy") >= 0) { IncyBanner.Visibility = Visibility.Visible; PowerBtn.LayoutTransform = new ScaleTransform(.8, .8); IncyText.Text = "Запущен INCY — он перехватывает трафик. Закройте его: значок INCY у часов → Выход."; }
+            int cb = Array.IndexOf(Args, "--cab"); if (cb >= 0) ShowCab(Args[cb + 1]);     // 1.3.4: --cab "" — только кнопка, --cab "Сервер не отвечает" — и подсказка
             if (Array.IndexOf(Args, "--sheet") >= 0) OpenSheet(null);
             if (Array.IndexOf(Args, "--snack") >= 0) Toast2("Добавлено серверов: 3");
             if (Array.IndexOf(Args, "--menu") >= 0) ModeMenu(F<Button>("ModePill"));

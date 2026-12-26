@@ -400,6 +400,7 @@ namespace NiiiiiiGame
             if (raw == null) return null;
             string e; return NiiiiiiGame.Routing.Import(raw, out e);
         }
+        static D SubProf(Sub x) { string e; return string.IsNullOrEmpty(x.Routing) ? null : NiiiiiiGame.Routing.Import(x.Routing, out e); }
         public static Dictionary<string, object> DefRoute() { return new D { { "cur", "sub" }, { "my", new List<object>() } }; }
         // профиль, по которому идут правила сервера при выбранном route (как cur_prof эталона): из него берутся адреса баз; null — без профиля
         public D CurProf(Srv sv, Dictionary<string, object> route, string cur = null)
@@ -503,10 +504,11 @@ namespace NiiiiiiGame
             if (o.Games.Count > 0) { var r = Rule("o:" + direct, null, null); r["process"] = o.Games.Cast<object>().ToList(); mid.Add(r); }
             // 13.12 (в TUN SSH с ПК на входы зависал — адрес входа уходил в туннель): адреса входов всех серверов — напрямую (их правило ставит Routing.Route первым)
             var ends = Srvs.SelectMany(x => Ends(x)).Select(e => { int k = e.LastIndexOf(':'); return (object)(k > 0 ? e.Substring(0, k) : e); }).ToList();
+            var near = new List<object>(); foreach (var x in Subs) NiiiiiiGame.Routing.Near(x.Url, SubProf(x), near);     // 1.3.4: сайт поставщика — напрямую
             var route = NiiiiiiGame.Routing.Route(new D {
                 { "cur", cur }, { "my", NiiiiiiGame.Routing.Get(rs, "my") }, { "sub", prof }, { "json", json }, { "json_rules", jrules }, { "json_ds", jds },
                 { "own", new D { { "block", string.Join("\n", L.Block) }, { "direct", string.Join("\n", L.Direct) }, { "proxy", string.Join("\n", L.Proxy) } } },
-                { "ends", ends }, { "tags", new D { { "proxy", proxyT }, { "direct", direct }, { "block", block }, { "dns", dnsOut } } }, { "mid", mid }, { "apps", new List<object>() } });
+                { "ends", ends }, { "near", near }, { "tags", new D { { "proxy", proxyT }, { "direct", direct }, { "block", block }, { "dns", dnsOut } } }, { "mid", mid }, { "apps", new List<object>() } });
             var rt = (D)c["routing"];
             var top = new List<object> { new D { { "type", "field" }, { "inboundTag", new List<object> { "api-in" } }, { "outboundTag", "api" } } };
             top.AddRange((List<object>)route["rules"]);

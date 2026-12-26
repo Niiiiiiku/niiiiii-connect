@@ -77,9 +77,11 @@ public class MainActivity extends Activity {
         if (!subLoop) { subLoop = true; final android.content.Context app = getApplicationContext(); new Thread(() -> { while (true) { subAuto(app, false); geoAuto(app);
             try { Thread.sleep(600_000L); } catch (InterruptedException e) { return; } } }, "sub-auto").start(); }   // 12.12: подписки сами раз в час (Core.updateDue)
         deep = deepUrl(getIntent());
+        if (b == null && getIntent().getBooleanExtra(Switch.ASK, false) && core.srvs.length() > 0) askLater = true;      // 1.3.2: нажали в кабинете, а разрешения Android ещё нет
         pool.submit(this::inkey);
         // «Подключаться при запуске»: разрешение на VPN уже дано — включаем сразу
         if (core.set.optBoolean("auto") && !NcVpn.on && core.srvs.length() > 0 && VpnService.prepare(this) == null) { Core.note("автоподключение"); startVpn(); }
+        else if (!NcVpn.on && !NcVpn.busy && Listen.wanted(core)) try { startForegroundService(new Intent(this, NcVpn.class).setAction(NcVpn.HOLD)); } catch (Exception e) { Core.note("пауза без службы: " + e, "w"); }      // 1.3.3: слушать кнопку кабинета
     }
     /** 1.3.0: файл из кабинета несёт подписку в себе: добавить её, спросить разрешение Android и включиться. Одна и та же подписка — один раз */
     static final java.util.concurrent.atomic.AtomicBoolean keying = new java.util.concurrent.atomic.AtomicBoolean();      // при первом запуске WebView пересоздаёт окно: без этого разрешение спрашивалось дважды
@@ -123,6 +125,7 @@ public class MainActivity extends Activity {
             else if (st != android.content.pm.PackageInstaller.STATUS_SUCCESS) { try { upd.put("busy", false).put("err", "Android не установил обновление" + (st == android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED ? " (отменено)" : "")); } catch (Exception ignored) { } Core.note("обновление: статус " + st); web.evaluateJavascript("typeof api=='function'&&api('state').then(draw)", null); }
             return;
         }
+        if (i != null && i.getBooleanExtra(Switch.ASK, false) && core.srvs.length() > 0) { askLater = true; if (front) ask(); }
         String d = deepUrl(i);
         if (d != null) { deep = d; web.evaluateJavascript("typeof api=='function'&&api('state').then(draw)", null); }
     }
@@ -228,7 +231,7 @@ public class MainActivity extends Activity {
                 Intent prep = VpnService.prepare(this);
                 if (prep != null) { pendingId = id; ui.post(() -> startActivityForResult(prep, 7)); return null; }   // ответ — после разрешения
                 startVpn(); err = waitOn(); pool.submit(() -> subAuto(this, true)); break;     // 12.12: и подписку свежей, вдруг ключ сменился
-            case "disconnect": startService(new Intent(this, NcVpn.class).setAction(NcVpn.STOP)); for (int i = 0; i < 30 && NcVpn.on; i++) Thread.sleep(100); break;
+            case "disconnect": startService(new Intent(this, NcVpn.class).setAction(Listen.wanted(core) ? NcVpn.PAUSE : NcVpn.STOP)); for (int i = 0; i < 30 && NcVpn.on; i++) Thread.sleep(100); break;
             case "set": {
                 String md = a.optString("mode");
                 if (md.equals("sub") || md.equals("split") || md.equals("global")) {        // старый путь: переключает и выбранный профиль
@@ -291,7 +294,7 @@ public class MainActivity extends Activity {
             JSONArray subs = new JSONArray(), cs = core.subs, cv = core.srvs;      // свои ссылки: обновление подписки подменяет списки целиком
             for (int i = 0; i < cs.length(); i++) {
                 JSONObject s = cs.getJSONObject(i), x = new JSONObject();
-                for (String k : new String[]{"id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support"}) x.put(k, s.opt(k));
+                for (String k : new String[]{"id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support", "announce"}) x.put(k, s.opt(k));
                 x.put("ours", Core.ours(s.optString("url")));
                 subs.put(x);
             }

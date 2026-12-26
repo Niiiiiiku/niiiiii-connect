@@ -19,7 +19,9 @@ public class Boot extends BroadcastReceiver {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) return;
         try {
             Core core = Core.get(c);
-            if (!core.set.optBoolean("auto") || core.set.optBoolean("paused") || core.srvs.length() == 0 || NcVpn.on || VpnService.prepare(c) != null) return;
+            if (NcVpn.on || core.srvs.length() == 0) return;
+            if (!core.set.optBoolean("auto") || core.set.optBoolean("paused")) { if (Listen.wanted(core)) c.startForegroundService(new Intent(c, NcVpn.class).setAction(NcVpn.HOLD)); return; }      // 1.3.3: на паузе — только слушать кнопку кабинета
+            if (VpnService.prepare(c) != null) return;
             Core.note("автоподключение после запуска телефона"); c.startForegroundService(new Intent(c, NcVpn.class).setAction(NcVpn.START));
         } catch (Exception e) { Core.note("автоподключение: " + e, "e"); }
     }

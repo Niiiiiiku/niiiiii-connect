@@ -200,15 +200,17 @@ public final class Routing {
     static String rdoh(String u) { return lower(u).startsWith("https://") ? u : ""; }
     static String or(String a, String b) { return a.isEmpty() ? b : a; }
 
-    /** DNS ядра из профиля: местный (DoU/DoH) для российских имён, остальное — через сервер */
-    static JSONObject rdns(JSONObject p) {
+    /** DNS ядра из профиля: местный (DoU/DoH) для российских имён и сайта поставщика (near), остальное — через сервер */
+    static JSONObject rdns(JSONObject p) { return rdns(p, new ArrayList<>()); }
+    static JSONObject rdns(JSONObject p, List<String> near) {
         try {
             String loc = lower(rstr(p, "DomesticDNSType")).equals("doh") ? rdoh(rstr(p, "DomesticDNSDomain")) : "";
             loc = or(or(or(loc, rstr(p, "DomesticDNSIP")), rstr(p, "DomesticDns")), "77.88.8.8");
             String rem;
             if (lower(rstr(p, "RemoteDNSType")).equals("dou")) rem = or(rstr(p, "RemoteDNSIP"), "1.1.1.1");
             else rem = or(or(rdoh(rstr(p, "RemoteDNSDomain")), rstr(p, "RemoteDns")), "https://1.1.1.1/dns-query");
-            JSONObject d = new JSONObject().put("servers", new JSONArray().put(new JSONObject().put("address", loc).put("domains", arr(R_RU)).put("skipFallback", true)).put(rem))
+            JSONArray ru = arr(R_RU); for (String x : near) ru.put(x);
+            JSONObject d = new JSONObject().put("servers", new JSONArray().put(new JSONObject().put("address", loc).put("domains", ru).put("skipFallback", true)).put(rem))
                     .put("queryStrategy", "UseIPv4");
             Object h = p == null ? null : p.opt("DnsHosts");
             if (h instanceof JSONObject) {
@@ -281,8 +283,21 @@ public final class Routing {
     }
     static String tagOr(JSONObject tg, String k, String d) { Object v = tg.opt(k); return truthy(v) ? String.valueOf(v) : d; }
 
+    /** 1.3.4: имена сайта поставщика: full:имя из DirectSites профиля подписки, равные узлу её ссылки или его родителю. Чужие имена профиль сюда не добавит */
+    public static void near(String url, JSONObject prof, List<String> to) {
+        Object ds = prof == null ? null : prof.opt("DirectSites"); String h;
+        try { h = java.net.URI.create(url == null ? "" : url).getHost(); } catch (IllegalArgumentException e) { return; }
+        if (h == null || !(ds instanceof JSONArray)) return;
+        h = "." + lower(h);
+        for (int i = 0; i < ((JSONArray) ds).length(); i++) {
+            Object x = ((JSONArray) ds).opt(i); if (!(x instanceof String) || !((String) x).startsWith("full:")) continue;
+            String s = lower(((String) x).substring(5));
+            if (s.contains(".") && h.endsWith("." + s) && !to.contains(s)) to.add(s);
+        }
+    }
+
     /** вход: cur, my, sub (профиль подписки), json (сервер со своими правилами), json_rules (без inboundTag), json_ds, own {block,direct,proxy},
-     *  ends (адреса входов), tags {proxy: "o:x"|"b:x", direct, block, dns}, mid и apps (правила платформы).
+     *  ends (адреса входов), near (имена сайта поставщика, near()), tags {proxy: "o:x"|"b:x", direct, block, dns}, mid и apps (правила платформы).
      *  Ответ: rules, dns (NULL — оставить DNS сервера), domainStrategy */
     public static JSONObject route(JSONObject inp) {
         try {
@@ -301,6 +316,13 @@ public final class Routing {
             List<String> eip = new ArrayList<>(), edom = new ArrayList<>();
             for (String h : eh) if (m(R_IP4, h) || h.contains(":")) eip.add(h);
             for (String h : eh) if (!eip.contains(h)) edom.add("full:" + lower(h));
+            // 1.3.4: сайт поставщика — напрямую в любом режиме: нужен, когда сервер не отвечает
+            List<String> nr = new ArrayList<>(); Object no = inp.opt("near");
+            if (no instanceof JSONArray) for (int i = 0; i < ((JSONArray) no).length(); i++) {
+                Object x = ((JSONArray) no).opt(i); if (!(x instanceof String) || ((String) x).isEmpty()) continue;
+                String s = "full:" + lower((String) x); if (!nr.contains(s)) nr.add(s);
+            }
+            for (String s : nr) if (!edom.contains(s)) edom.add(s);
             if (!edom.isEmpty()) out.put(rule(direct, edom, null));
             if (!eip.isEmpty()) out.put(rule(direct, null, eip));
             for (JSONObject r : dicts(inp.opt("mid"))) out.put(r);
@@ -339,7 +361,7 @@ public final class Routing {
             boolean js = truthy(inp.opt("json"));
             Object jd = inp.opt("json_ds");
             String jds = js && !mine && inDs(jd) ? (String) jd : null;
-            return res.put("rules", out).put("dns", js && !mine ? JSONObject.NULL : rdns(p)).put("domainStrategy", jds != null ? jds : rds(p));
+            return res.put("rules", out).put("dns", js && !mine ? JSONObject.NULL : rdns(p, nr)).put("domainStrategy", jds != null ? jds : rds(p));
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
 

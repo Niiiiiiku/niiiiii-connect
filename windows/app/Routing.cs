@@ -98,15 +98,16 @@ namespace NiiiiiiGame
         public static bool IsIp(string s) { return (IP4.IsMatch(s) || IP6.IsMatch(s)) && s.IndexOf('/') < 0; }
         /// <summary>адрес DoH (только https://) или ""</summary>
         public static string Doh(string u) { return u != null && u.ToLowerInvariant().StartsWith("https://", StringComparison.Ordinal) ? u : ""; }
-        /// <summary>DNS ядра из профиля: местный (DoU/DoH) для российских имён, остальное — через сервер</summary>
-        public static D Dns(object p)
+        /// <summary>DNS ядра из профиля: местный (DoU/DoH) для российских имён и сайта поставщика (near), остальное — через сервер</summary>
+        public static D Dns(object p, List<string> near = null)
         {
             var loc = Str(p, "DomesticDNSType").ToLowerInvariant() == "doh" ? Doh(Str(p, "DomesticDNSDomain")) : "";
             loc = Or(loc, Or(Str(p, "DomesticDNSIP"), Or(Str(p, "DomesticDns"), "77.88.8.8")));
             string rem;
             if (Str(p, "RemoteDNSType").ToLowerInvariant() == "dou") rem = Or(Str(p, "RemoteDNSIP"), "1.1.1.1");
             else rem = Or(Doh(Str(p, "RemoteDNSDomain")), Or(Str(p, "RemoteDns"), "https://1.1.1.1/dns-query"));
-            var d = new D { { "servers", new List<object> { new D { { "address", loc }, { "domains", new List<object>(RU) }, { "skipFallback", true } }, rem } }, { "queryStrategy", "UseIPv4" } };
+            var ru = new List<object>(RU); if (near != null) foreach (var x in near) ru.Add(x);
+            var d = new D { { "servers", new List<object> { new D { { "address", loc }, { "domains", ru }, { "skipFallback", true } }, rem } }, { "queryStrategy", "UseIPv4" } };
             var h = Get(p as D, "DnsHosts") as D;
             if (h != null)
             {
@@ -168,8 +169,21 @@ namespace NiiiiiiGame
             kind = "all"; return null;
         }
 
+        /// <summary>1.3.4: имена сайта поставщика: full:имя из DirectSites профиля подписки, равные узлу её ссылки или его родителю (near). Чужие имена профиль сюда не добавит</summary>
+        public static void Near(string url, object prof, List<object> to)
+        {
+            Uri u; var ds = AsList(Get(prof as D, "DirectSites")); if (ds == null || !Uri.TryCreate(url ?? "", UriKind.Absolute, out u)) return;
+            var h = "." + u.Host.ToLowerInvariant();
+            foreach (var x in ds)
+            {
+                var s = x as string; if (s == null || !s.StartsWith("full:", StringComparison.Ordinal)) continue;
+                s = s.Substring(5).ToLowerInvariant();
+                if (s.Contains(".") && h.EndsWith("." + s, StringComparison.Ordinal) && !to.Contains(s)) to.Add(s);
+            }
+        }
+
         /// <summary>правила ядра (route). Вход: cur, my, sub (профиль подписки), json (сервер со своими правилами), json_rules (без inboundTag),
-        /// json_ds, own {block,direct,proxy} (текст по строкам), ends (адреса входов), tags {proxy: "o:x"|"b:x", direct, block, dns}, mid и apps (правила платформы).
+        /// json_ds, own {block,direct,proxy} (текст по строкам), ends (адреса входов), near (имена сайта поставщика, Near), tags {proxy: "o:x"|"b:x", direct, block, dns}, mid и apps (правила платформы).
         /// Ответ: rules, dns (null — оставить DNS сервера), domainStrategy</summary>
         public static D Route(D inp)
         {
@@ -186,6 +200,10 @@ namespace NiiiiiiGame
             List<string> eip = new List<string>(), edom = new List<string>();
             foreach (var h in eh) if (IP4.IsMatch(h) || h.Contains(":")) eip.Add(h);
             foreach (var h in eh) if (!eip.Contains(h)) edom.Add("full:" + h.ToLowerInvariant());
+            // 1.3.4: сайт поставщика — напрямую в любом режиме: нужен, когда сервер не отвечает
+            var nr = new List<string>(); var nl = AsList(Get(inp, "near"));
+            if (nl != null) foreach (var x in nl) { var s = x as string; if (string.IsNullOrEmpty(s)) continue; s = "full:" + s.ToLowerInvariant(); if (!nr.Contains(s)) nr.Add(s); }
+            foreach (var s in nr) if (!edom.Contains(s)) edom.Add(s);
             if (edom.Count > 0) res.Add(Rule(direct, edom, null));
             if (eip.Count > 0) res.Add(Rule(direct, null, eip));
             AddDicts(res, Get(inp, "mid"));
@@ -223,7 +241,7 @@ namespace NiiiiiiGame
                 var f = Rule(Str(p, "GlobalProxy", "true").ToLowerInvariant() == "true" ? proxy : direct, null, null); f["network"] = "tcp,udp"; res.Add(f);
             }
             var jds = json && !mine && InDS(jdsIn) ? jdsIn : null;
-            return new D { { "rules", res }, { "dns", json && !mine ? null : Dns(p) }, { "domainStrategy", jds ?? Ds(p) } };
+            return new D { { "rules", res }, { "dns", json && !mine ? null : Dns(p, nr) }, { "domainStrategy", jds ?? Ds(p) } };
         }
         static D Rule(string t, IList<string> dom, IList<string> ip)
         {

@@ -23,7 +23,7 @@ import libv2ray.Libv2ray;
 
 /** VPN Android: интерфейс и маршруты, дескриптор отдаётся ядру Xray (вход tun); само приложение идёт мимо VPN */
 public class NcVpn extends VpnService {
-    public static final String START = "start", STOP = "stop", PAUSE = "pause";
+    public static final String START = "start", STOP = "stop", PAUSE = "pause", HOLD = "hold";      // hold — на паузе, но слушать кнопку кабинета (1.3.3)
     public static volatile boolean on; public static volatile long since; public static volatile String err = ""; public static volatile boolean busy;      // busy — запуск ещё идёт
     /** включение и выключение — строго по очереди, одно за другим (21.12: «Отключить» во время запуска оставляло ядро без туннеля) */
     static final java.util.concurrent.ExecutorService WORK = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -31,22 +31,46 @@ public class NcVpn extends VpnService {
     /** список «Программы напрямую» поменялся: подключение Android надо создать заново (список задаётся при создании) */
     public static volatile boolean rebuild;
 
+    private volatile int last;
+    @Override public void onCreate() { super.onCreate(); Listen.start(this); }
     @Override public int onStartCommand(Intent i, int flags, int id) {
-        boolean pause = i != null && PAUSE.equals(i.getAction());
-        if (pause || i != null && STOP.equals(i.getAction())) { WORK.execute(() -> { paused(true); stop(); if (pause) pauseNote(); MainActivity.refresh(); stopSelf(id); }); return START_NOT_STICKY; }
-        try { foreground(); } catch (Exception e) {      // Android 12+ не даёт поднять службу из фона
+        String a = i == null ? c().set.optBoolean("paused") ? HOLD : START : String.valueOf(i.getAction()); last = id;      // null — Android сам поднял службу заново: на паузе не включаться
+        if (HOLD.equals(a)) {
+            boolean live = on || busy;
+            try { foreground(!live); if (!live && !Listen.wanted(c())) leave(); } catch (Exception e) { Core.note("пауза без службы: " + e, "w"); if (!live) stopSelf(id); }
+            return live ? START_STICKY : START_NOT_STICKY;
+        }
+        if (PAUSE.equals(a) || STOP.equals(a)) { WORK.execute(() -> pause(PAUSE.equals(a), id)); return START_NOT_STICKY; }
+        try { foreground(false); } catch (Exception e) {      // Android 12+ не даёт поднять службу из фона
             err = "Android не дал запустить подключение из фона"; busy = false; Core.note(err + ": " + e, "e"); stopSelf(id); return START_NOT_STICKY; }
         busy = true; WORK.execute(() -> start(id));
         return START_STICKY;
     }
 
-    void foreground() {
+    Core c() { return Core.get(this); }
+    /** пауза: туннель снят; служба остаётся с уведомлением «Пауза», если слушает кнопку кабинета, иначе закрывается, как раньше */
+    void pause(boolean note, int id) {
+        paused(true); boolean hold = note && Listen.wanted(c());
+        if (hold) try { foreground(true); } catch (Exception e) { hold = false; Core.note("пауза без службы: " + e, "w"); }
+        stop(!hold); c().tell(false); if (note && !hold) pauseNote(); MainActivity.refresh(); if (!hold) stopSelf(id);
+    }
+    /** нажали кнопку кабинета: служба уже работает, поэтому прямо, без запуска из фона */
+    void turn(boolean v) {
+        if (v) { err = ""; busy = true; foreground(false); WORK.execute(() -> { start(last); again(); MainActivity.refresh(); }); } else WORK.execute(() -> { pause(true, last); again(); });
+    }
+    /** чтобы Android знал, поднимать ли службу после выгрузки: на паузе нет, включённую да */
+    private void again() { if (on || Listen.wanted(c())) try { startService(new Intent(this, NcVpn.class).setAction(HOLD)); } catch (Exception ignored) { } }
+    void leave() { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }
+    void foreground(boolean pause) {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel("vpn", "Подключение", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent off = PendingIntent.getService(this, 1, new Intent(this, NcVpn.class).setAction(PAUSE), PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, "vpn").setSmallIcon(R.drawable.ic_stat).setContentTitle("Niiiiii Connect").setContentText("Подключено")
-                .setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null, "Пауза", off).build()).build();
+        PendingIntent off = PendingIntent.getService(this, 1, new Intent(this, NcVpn.class).setAction(PAUSE), PendingIntent.FLAG_IMMUTABLE), quit = PendingIntent.getService(this, 3, new Intent(this, NcVpn.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent go = PendingIntent.getForegroundService(this, 2, new Intent(this, NcVpn.class).setAction(START), PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = new Notification.Builder(this, "vpn").setSmallIcon(R.drawable.ic_stat).setContentTitle("Niiiiii Connect").setContentText(pause ? "Пауза" : "Подключено")
+                .setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null, pause ? "Включить" : "Пауза", pause ? go : off).build());
+        if (pause) b.addAction(new Notification.Action.Builder(null, "Закрыть", quit).build());
+        Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); else startForeground(1, n);
     }
 
@@ -89,9 +113,10 @@ public class NcVpn extends VpnService {
             });
             core.startLoop(cfg, tun.getFd());
             if (!on) since = System.currentTimeMillis();
-            on = true; paused(false); getSystemService(NotificationManager.class).cancel(2); err = ""; Core.note("подключено: " + sv.optString("name"), "w");
+            on = true; paused(false); getSystemService(NotificationManager.class).cancel(2); err = ""; Core.note("подключено: " + sv.optString("name"), "w"); c.tell(true);
         } catch (Exception e) {
-            err = String.valueOf(e.getMessage()); Core.note("не подключилось: " + err, "e"); on = false; stop(); stopSelf(id);
+            err = String.valueOf(e.getMessage()); Core.note("не подключилось: " + err, "e"); on = false;
+            if (Listen.wanted(c)) { foreground(true); stop(false); } else { stop(true); stopSelf(id); }
         } finally { busy = false; }
     }
 
@@ -108,12 +133,12 @@ public class NcVpn extends VpnService {
     static synchronized void stopCore() {
         if (core != null) { try { core.stopLoop(); } catch (Exception ignored) { } core = null; }
     }
-    void stop() {
+    void stop(boolean leave) {
         stopCore();
         if (tun != null) { try { tun.close(); } catch (Exception ignored) { } tun = null; }
-        on = false; stopForeground(STOP_FOREGROUND_REMOVE);
+        on = false; if (leave) stopForeground(STOP_FOREGROUND_REMOVE);
     }
 
-    @Override public void onRevoke() { WORK.execute(() -> { paused(true); stop(); stopSelf(); }); }      // вытеснило другое подключение: само больше не включаться (26.12)
-    @Override public void onDestroy() { WORK.execute(this::stop); super.onDestroy(); }
+    @Override public void onRevoke() { WORK.execute(() -> { paused(true); stop(true); c().tell(false); stopSelf(); }); }      // вытеснило другое подключение: само больше не включаться (26.12)
+    @Override public void onDestroy() { Listen.stop(); WORK.execute(() -> stop(true)); super.onDestroy(); }
 }
