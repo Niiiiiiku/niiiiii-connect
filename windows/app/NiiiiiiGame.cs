@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.3.4.0")]
+[assembly: AssemblyVersion("1.3.5.0")]
 
 namespace NiiiiiiGame
 {
@@ -69,7 +69,7 @@ namespace NiiiiiiGame
 
     static class Ui
     {
-        public static readonly Brush Mut = Br("#9F99B0"), Fg = Br("#F2EFF8"), Good = Br("#34C77B"), Warn = Br("#F2B53A"),
+        public static readonly Brush Mut = Br("#BDB7CB"), Fg = Br("#F2EFF8"), Good = Br("#34C77B"), Warn = Br("#F2B53A"),
             Bad = Br("#EF5B5B"), Edge = Br("#4DFFFFFF"), Sur = Br("#12FFFFFF"), Ring = Br("#2EFFFFFF"), Acc = Br("#B5A8FF"), Icon = Br("#B9B3C8");
         public static Brush Br(string s) { var b = (Brush)new BrushConverter().ConvertFromString(s); b.Freeze(); return b; }
         static Color C(string s) { return (Color)ColorConverter.ConvertFromString(s); }
@@ -513,6 +513,7 @@ namespace NiiiiiiGame
             acrylic = (!shot || look) && Array.IndexOf(a, "--noglass") < 0 && Glass.Acrylic;
             Glass.Prepare(W, acrylic);
             F<Border>("Root").Background = acrylic ? Ui.Br("#B8141219") : Ui.Br("#141219");
+            new Glow(W, F<Border>("Root"), F<Image>("GlowImg")); if (acrylic) F<Image>("GlowImg").Opacity = .86;
             W.SourceInitialized += (s, e) => Glass.Apply(W, acrylic);
             // 11.12: после перезагрузки окно из автозапуска (спрятано в значок до первой отрисовки, видеокарта ещё не готова) показывалось пустым —
             // при каждом показе и разворачивании окно заново накладывает подложку и перерисовывается (сдвиг ширины на 1 пиксель пересоздаёт картинку)

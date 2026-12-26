@@ -35,19 +35,23 @@ public class MainActivity extends Activity {
         final android.widget.ImageView v = splash; if (v == null) return; splash = null;
         v.animate().alpha(0).setDuration(300).withEndAction(() -> { if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v); });
     }
+    String edges;       // отступы системных полос для страницы
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         core = Core.get(this); current = this;
-        getWindow().setStatusBarColor(Color.parseColor("#141219")); getWindow().setNavigationBarColor(Color.parseColor("#141219"));
+        int bars = Build.VERSION.SDK_INT >= 30 ? Color.TRANSPARENT : Color.parseColor("#262335"); getWindow().setStatusBarColor(bars); getWindow().setNavigationBarColor(bars);
         web = new WebView(this); web.setBackgroundColor(Color.parseColor("#141219"));
         // Android 15: окно на весь экран. 21.12: отступы даёт рамка вокруг страницы, а не сама страница: WebView свой padding не учитывает,
         // и содержимое уходило под строку состояния и кнопки. ime — чтобы клавиатура не закрывала поля ввода
         android.widget.FrameLayout frame = new android.widget.FrameLayout(this); frame.setBackgroundColor(Color.parseColor("#141219")); frame.addView(web);
-        if (Build.VERSION.SDK_INT >= 35) {
-            getWindow().setNavigationBarContrastEnforced(false);
+        // 27.12 (T-63): фон страницы идёт под строку состояния и кнопки, иначе полосы другого цвета. Отступы сверху и снизу страница берёт из --st и --sb
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false); getWindow().setNavigationBarContrastEnforced(false);
             frame.setOnApplyWindowInsetsListener((v, ins) -> {
-                android.graphics.Insets i = ins.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
-                v.setPadding(i.left, i.top, i.right, i.bottom); return android.view.WindowInsets.CONSUMED; });
+                android.graphics.Insets i = ins.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                int kb = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom; float d = getResources().getDisplayMetrics().density;
+                v.setPadding(i.left, 0, i.right, kb); edges = "var s=document.documentElement.style;s.setProperty('--st','" + Math.round(i.top / d) + "px');s.setProperty('--sb','" + (kb > 0 ? 0 : Math.round(i.bottom / d)) + "px')";
+                web.evaluateJavascript(edges, null); return android.view.WindowInsets.CONSUMED; });
         }
         WebSettings s = web.getSettings(); s.setDomStorageEnabled(true); textZoom(); s.setJavaScriptEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
         // 11.12, аудит: в окне — только своя страница; ссылка наружу открывается в браузере, иначе чужая страница получила бы мост NC
@@ -57,6 +61,7 @@ public class MainActivity extends Activity {
                 if ("https".equals(u.getScheme())) try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
                 return true;
             }
+            @Override public void onPageFinished(WebView v, String u) { if (edges != null) v.evaluateJavascript(edges, null); }
             // 12.12 (владелец: «на андроиде тоже подобное было»): Android во сне выгружает отрисовщик страницы — без этого окно оставалось пустым
             @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) { core.note("страница программы выгружена системой — открываю заново"); recreate(); return true; }
         });

@@ -135,10 +135,10 @@
       <Setter Property="Background" Value="#0DFFFFFF"/><Setter Property="BorderBrush" Value="#14FFFFFF"/>
       <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="16,14"/>
     </Style>
-    <Style x:Key="Cap" TargetType="TextBlock"><Setter Property="Foreground" Value="#9F99B0"/><Setter Property="FontSize" Value="12"/></Style>
-    <Style x:Key="Head" TargetType="TextBlock"><Setter Property="Foreground" Value="#9F99B0"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style x:Key="Cap" TargetType="TextBlock"><Setter Property="Foreground" Value="#BDB7CB"/><Setter Property="FontSize" Value="12"/></Style>
+    <Style x:Key="Head" TargetType="TextBlock"><Setter Property="Foreground" Value="#BDB7CB"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
     <Style x:Key="H" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="14"/><Setter Property="Margin" Value="0,0,0,10"/></Style>
-    <Style x:Key="Lbl" TargetType="TextBlock"><Setter Property="Foreground" Value="#9F99B0"/><Setter Property="FontSize" Value="12"/><Setter Property="Margin" Value="0,0,0,6"/></Style>
+    <Style x:Key="Lbl" TargetType="TextBlock"><Setter Property="Foreground" Value="#BDB7CB"/><Setter Property="FontSize" Value="12"/><Setter Property="Margin" Value="0,0,0,6"/></Style>
     <Style x:Key="Sep" TargetType="Border"><Setter Property="Height" Value="1"/><Setter Property="Background" Value="#12FFFFFF"/><Setter Property="Margin" Value="0,13"/></Style>
 
     <!-- ===== кнопки ===== -->
@@ -230,7 +230,7 @@
       </Setter.Value></Setter>
     </Style>
     <Style x:Key="Chrome" TargetType="Button" BasedOn="{StaticResource Ico}">
-      <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="10"/><Setter Property="Foreground" Value="#9F99B0"/>
+      <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="10"/><Setter Property="Foreground" Value="#BDB7CB"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid Width="38" Height="30">
@@ -273,7 +273,7 @@
       </Setter.Value></Setter>
     </Style>
     <Style x:Key="SegB" TargetType="Button">
-      <Setter Property="Foreground" Value="#9F99B0"/><Setter Property="Background" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="12.5"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Foreground" Value="#BDB7CB"/><Setter Property="Background" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="12.5"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid>
@@ -352,7 +352,7 @@
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
               <ContentPresenter/>
-              <TextBlock x:Name="desc" Text="{TemplateBinding Tag}" Foreground="#9F99B0" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" LineHeight="17"/>
+              <TextBlock x:Name="desc" Text="{TemplateBinding Tag}" Foreground="#BDB7CB" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" LineHeight="17"/>
             </StackPanel>
             <Border x:Name="track" Grid.Column="1" Width="40" Height="22" CornerRadius="11" Background="#26000000" BorderBrush="#40FFFFFF" BorderThickness="1" VerticalAlignment="Center">
               <Grid>
@@ -382,7 +382,7 @@
       </Setter.Value></Setter>
     </Style>
     <Style x:Key="Seg" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="#9F99B0"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="12.5"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Foreground" Value="#BDB7CB"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="12.5"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
           <Grid Background="Transparent">
@@ -442,7 +442,7 @@
         <Image Source="{Binding FlagImage}" Width="30" Height="20" Stretch="Fill" VerticalAlignment="Center"/>
         <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-          <TextBlock Text="{Binding Hint}" Foreground="#9F99B0" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+          <TextBlock Text="{Binding Hint}" Foreground="#BDB7CB" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
         </StackPanel>
         <TextBlock Grid.Column="2" Text="{Binding Ping}" Foreground="{Binding PingBrush}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0"/>
       </Grid>
@@ -452,6 +452,7 @@
   <Border x:Name="Root" Background="Transparent">
     <Grid>
       <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <Image x:Name="GlowImg" Grid.RowSpan="3" Stretch="Fill" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="Linear"/>
 
       <!-- заголовок: на главном — знак и состояние, на остальных — «назад» и название экрана -->
       <Grid x:Name="TitleBar" Background="Transparent" Margin="14,0,8,0">
@@ -461,7 +462,7 @@
           <Border Margin="10,0,0,0" CornerRadius="10" Background="#12FFFFFF" Padding="8,3,10,4" VerticalAlignment="Center" Visibility="Collapsed">
             <StackPanel Orientation="Horizontal">
               <Ellipse x:Name="NavDot" Width="7" Height="7" Fill="#4DFFFFFF" VerticalAlignment="Center"/>
-              <TextBlock x:Name="NavState" Text="Отключено" FontSize="11.5" Foreground="#9F99B0" Margin="6,0,0,0" VerticalAlignment="Center"/>
+              <TextBlock x:Name="NavState" Text="Отключено" FontSize="11.5" Foreground="#BDB7CB" Margin="6,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </Border>
         </StackPanel>
@@ -497,7 +498,7 @@
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
             <TextBlock x:Name="PlanText" TextWrapping="Wrap" LineHeight="18" FontSize="12.5"/>
-            <TextBlock x:Name="PlanSub" TextWrapping="Wrap" FontSize="11.5" Foreground="#9F99B0" Margin="0,2,0,0" Visibility="Collapsed"/>
+            <TextBlock x:Name="PlanSub" TextWrapping="Wrap" FontSize="11.5" Foreground="#BDB7CB" Margin="0,2,0,0" Visibility="Collapsed"/>
             <Grid x:Name="PlanBar" Height="4" Margin="0,6,0,3" Visibility="Collapsed">
               <Grid.ColumnDefinitions><ColumnDefinition x:Name="PlanUsed"/><ColumnDefinition x:Name="PlanFree"/></Grid.ColumnDefinitions>
               <Border x:Name="PlanFill" CornerRadius="2" Background="{StaticResource Grad}"/>
@@ -535,8 +536,8 @@
           <StackPanel>
             <Grid x:Name="PowerBtn" Width="168" Height="168" Cursor="Hand" Background="Transparent" RenderTransformOrigin="0.5,0.5" Margin="0,0,0,-4">
               <Grid.RenderTransform><ScaleTransform x:Name="PowerScale"/></Grid.RenderTransform>
-              <Ellipse x:Name="PowerGlow" Width="168" Height="168" Opacity="0">
-                <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#B07B5CF0" Offset="0.45"/><GradientStop Color="#40B8557A" Offset="0.7"/><GradientStop Color="#00B8557A" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+              <Ellipse x:Name="PowerGlow" Margin="-36" Opacity="0" IsHitTestVisible="False">
+                <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#96A055C8" Offset="0.48"/><GradientStop Color="#70A055C8" Offset="0.55"/><GradientStop Color="#4EA055C8" Offset="0.62"/><GradientStop Color="#32A055C8" Offset="0.69"/><GradientStop Color="#1DA055C8" Offset="0.76"/><GradientStop Color="#0FA055C8" Offset="0.83"/><GradientStop Color="#06A055C8" Offset="0.9"/><GradientStop Color="#00A055C8" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
               </Ellipse>
               <Ellipse x:Name="PowerBg" Width="122" Height="122" Fill="#10FFFFFF" StrokeThickness="1.5">
                 <Ellipse.Stroke><LinearGradientBrush StartPoint="0,0" EndPoint="1,1" Opacity="0.55"><GradientStop Color="#8B7CF6" Offset="0"/><GradientStop Color="#33FFFFFF" Offset="0.5"/><GradientStop Color="#C0608A" Offset="1"/></LinearGradientBrush></Ellipse.Stroke>
@@ -548,7 +549,7 @@
               </Viewbox>
             </Grid>
             <TextBlock x:Name="StatusText" Text="Отключено" FontSize="22" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" HorizontalAlignment="Center"/>
-            <TextBlock x:Name="SubText" Text="Нажмите, чтобы подключиться" Foreground="#9F99B0" HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+            <TextBlock x:Name="SubText" Text="Нажмите, чтобы подключиться" Foreground="#BDB7CB" HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
             <StackPanel x:Name="CabHint" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0" Visibility="Collapsed">
               <TextBlock x:Name="CabHintText" Foreground="#F2B53A" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,12,0"/>
               <Button x:Name="CabHintBtn" Style="{StaticResource Btn}" Height="32">
@@ -562,15 +563,15 @@
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <TextBlock Text="↓" Foreground="#B5A8FF" FontWeight="SemiBold"/><TextBlock x:Name="SpDown" Text="—" Margin="5,0,16,0" FontWeight="SemiBold"/>
-                <TextBlock Text="↑" Foreground="#9F99B0" FontWeight="SemiBold"/><TextBlock x:Name="SpUp" Text="—" Margin="5,0,16,0" FontWeight="SemiBold"/>
-                <TextBlock Text="за сеанс" Foreground="#9F99B0"/><TextBlock x:Name="SpTotal" Text="—" Margin="5,0,0,0" FontWeight="SemiBold"/>
+                <TextBlock Text="↑" Foreground="#BDB7CB" FontWeight="SemiBold"/><TextBlock x:Name="SpUp" Text="—" Margin="5,0,16,0" FontWeight="SemiBold"/>
+                <TextBlock Text="за сеанс" Foreground="#BDB7CB"/><TextBlock x:Name="SpTotal" Text="—" Margin="5,0,0,0" FontWeight="SemiBold"/>
               </StackPanel>
               <Grid x:Name="Chart" Grid.Row="1" Height="34" Margin="8,8,8,0" ClipToBounds="True">
                 <Path x:Name="ChartFill" StrokeThickness="0">
                   <Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#55866EF0" Offset="0"/><GradientStop Color="#00866EF0" Offset="1"/></LinearGradientBrush></Path.Fill>
                 </Path>
                 <Path x:Name="ChartDown" StrokeThickness="1.8" StrokeLineJoin="Round" Stroke="{StaticResource Grad}"/>
-                <Path x:Name="ChartUp" StrokeThickness="1.2" StrokeLineJoin="Round" Stroke="#9F99B0" Opacity="0.6"/>
+                <Path x:Name="ChartUp" StrokeThickness="1.2" StrokeLineJoin="Round" Stroke="#BDB7CB" Opacity="0.6"/>
               </Grid>
             </Grid>
           </StackPanel>
@@ -595,7 +596,7 @@
                   </Setter.Value></Setter></Style>
                 </GroupStyle.ContainerStyle>
                 <GroupStyle.HeaderTemplate>
-                  <DataTemplate><TextBlock Text="{Binding Name}" Foreground="#9F99B0" FontSize="12" FontWeight="SemiBold" Margin="2,0,0,8"/></DataTemplate>
+                  <DataTemplate><TextBlock Text="{Binding Name}" Foreground="#BDB7CB" FontSize="12" FontWeight="SemiBold" Margin="2,0,0,8"/></DataTemplate>
                 </GroupStyle.HeaderTemplate>
               </GroupStyle>
             </ListBox.GroupStyle>
@@ -634,8 +635,8 @@
                     <TextBlock x:Name="ExitText" Text="Проверить IP" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                   </DockPanel>
                   <DockPanel x:Name="ExitSub" Margin="0,1,0,-2" Visibility="Collapsed">
-                    <TextBlock x:Name="ExitSubPre" DockPanel.Dock="Left" Foreground="#9F99B0" FontSize="10.5" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="ExitSubText" Foreground="#9F99B0" FontSize="10.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="ExitSubPre" DockPanel.Dock="Left" Foreground="#BDB7CB" FontSize="10.5" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="ExitSubText" Foreground="#BDB7CB" FontSize="10.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                   </DockPanel>
                 </StackPanel>
               </DockPanel>
@@ -655,7 +656,7 @@
               <Button x:Name="SubsBtn" Style="{StaticResource Ico}" Content="&#xE71B;" ToolTip="Подписки"/>
             </StackPanel>
           </Grid>
-          <TextBlock x:Name="LinesEmpty" Grid.Row="1" Visibility="Collapsed" TextWrapping="Wrap" Foreground="#9F99B0" LineHeight="20" Text="Ничего не найдено."/>
+          <TextBlock x:Name="LinesEmpty" Grid.Row="1" Visibility="Collapsed" TextWrapping="Wrap" Foreground="#BDB7CB" LineHeight="20" Text="Ничего не найдено."/>
           <ListBox x:Name="LinesList" Grid.Row="1" Style="{StaticResource Plain}" ItemContainerStyle="{StaticResource LineItem}" ItemTemplate="{StaticResource LineTpl}"
                    ScrollViewer.VerticalScrollBarVisibility="Auto" VirtualizingPanel.IsVirtualizing="True"
                    VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.ScrollUnit="Pixel">
@@ -668,7 +669,7 @@
                 </GroupStyle.ContainerStyle>
                 <GroupStyle.HeaderTemplate>
                   <DataTemplate><Grid Margin="2,0,0,4"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock Foreground="#9F99B0" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Items[0].GroupInfo, Mode=OneWay}"/></TextBlock>
+                    <TextBlock Foreground="#BDB7CB" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Items[0].GroupInfo, Mode=OneWay}"/></TextBlock>
                     <Button Grid.Column="1" Uid="grpmore" Tag="{Binding Name}" Style="{StaticResource Ico}" Content="&#xE712;" ToolTip="Обновить, кабинет или удалить подписку"/></Grid></DataTemplate>
                 </GroupStyle.HeaderTemplate>
               </GroupStyle>
@@ -896,7 +897,7 @@
                     <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,1,8,0"/><TextBlock Text="Добавить"/></StackPanel>
                   </Button>
                 </Grid>
-                <TextBlock x:Name="AppsEmpty" Grid.Row="1" TextWrapping="Wrap" Foreground="#9F99B0" FontSize="12.5" LineHeight="19" VerticalAlignment="Top"
+                <TextBlock x:Name="AppsEmpty" Grid.Row="1" TextWrapping="Wrap" Foreground="#BDB7CB" FontSize="12.5" LineHeight="19" VerticalAlignment="Top"
                            Text="Добавьте программу и выберите, как ей подключаться: через сервер, напрямую или блокировать. Кнопка ▶ запускает программу через подключение — так работают и те, что не видят прокси Windows."/>
                 <ListBox x:Name="AppsList" Grid.Row="1" Style="{StaticResource Plain}" ItemContainerStyle="{StaticResource LineItem}" ScrollViewer.VerticalScrollBarVisibility="Auto"
                          VirtualizingPanel.ScrollUnit="Pixel" Margin="-2,0,-2,0">
@@ -909,7 +910,7 @@
                           <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" TextTrimming="CharacterEllipsis"/>
                           <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
                             <Ellipse Width="7" Height="7" Fill="{Binding ModeBrush}" VerticalAlignment="Center" Margin="0,1,6,0"/>
-                            <TextBlock Text="{Binding Hint}" Foreground="#9F99B0" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Hint}" Foreground="#BDB7CB" FontSize="12" TextTrimming="CharacterEllipsis"/>
                           </StackPanel>
                         </StackPanel>
                         <Button Grid.Column="2" Style="{StaticResource Ico}" Content="&#xE768;" Tag="run" ToolTip="Запустить через подключение" Margin="6,0,0,0"/>
@@ -945,7 +946,7 @@
                   <CheckBox x:Name="OptUpd" Style="{StaticResource Switch}" Content="Обновляться автоматически" Tag="Новая версия сама скачивается с GitHub и проверяется. Перед установкой программа спросит."/>
                   <Border Style="{StaticResource Sep}"/>
                   <Grid Margin="0,2,0,2"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <StackPanel VerticalAlignment="Center" Margin="0,0,10,0"><TextBlock Text="Проверить обновления" FontSize="13.5"/><TextBlock x:Name="UpdRes" Text="Сразу спросить GitHub, есть ли новая версия" FontSize="12" Foreground="#9F99B0" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,10,0"><TextBlock Text="Проверить обновления" FontSize="13.5"/><TextBlock x:Name="UpdRes" Text="Сразу спросить GitHub, есть ли новая версия" FontSize="12" Foreground="#BDB7CB" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
                     <Button x:Name="UpdNowBtn" Grid.Column="1" Style="{StaticResource Btn}" Content="Проверить" VerticalAlignment="Center"/>
                   </Grid>
                   <Border Style="{StaticResource Sep}"/>
@@ -955,7 +956,7 @@
               <Border Style="{StaticResource Card}" Margin="0,10,0,0">
                 <StackPanel>
                   <TextBlock Text="Как это работает" Style="{StaticResource H}" Margin="0,0,0,6"/>
-                  <TextBlock TextWrapping="Wrap" Foreground="#9F99B0" FontSize="12.5" LineHeight="19"
+                  <TextBlock TextWrapping="Wrap" Foreground="#BDB7CB" FontSize="12.5" LineHeight="19"
                              Text="Программа включает системный прокси Windows: браузеры и большинство приложений идут через сервер, а игры подключаются напрямую. Программы, которые этот прокси не видят, можно пустить через подключение: «Маршруты» → «Программы». Драйверы, службы и виртуальные адаптеры не устанавливаются. При выходе прежние настройки Windows возвращаются."/>
                   <TextBlock x:Name="VerText" Style="{StaticResource Cap}" Margin="0,10,0,0"/>
                 </StackPanel>

@@ -3,10 +3,10 @@
 <title>Niiiiii Connect</title>
 <!-- 11.12: окно Android, Linux и macOS — один в один с Windows (NiiiiiiGame.cs/ui.xaml): цвета, флаги, подписи серверов, скорость, маршруты -->
 <style>
-:root{--bg:#141219;--card:#201e25;--card2:#26232c;--sel:#26213a;--selb:#a796ff;--line:#ffffff14;--fg:#f2eff8;--mut:#9f99b0;--acc:#b5a8ff;--good:#34c77b;--warn:#f2b53a;--bad:#ef5b5b;
+:root{--bg:#141219;--card:#ffffff12;--card2:#ffffff1f;--sel:#a796ff2e;--selb:#a796ff;--line:#ffffff14;--fg:#f2eff8;--mut:#c0bacd;--acc:#c2b7ff;--good:#34c77b;--warn:#f2b53a;--bad:#ef5b5b;
  --grad:linear-gradient(135deg,#6656ee,#a650a6 65%,#b8557a)}
 html{color-scheme:dark}*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%}
-body{background:var(--bg);color:var(--fg);font:14px/1.4 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,Ubuntu,sans-serif;display:flex;justify-content:center;overflow:hidden}
+html{background:var(--bg)}body{color:var(--fg);font:14px/1.4 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,Ubuntu,sans-serif;display:flex;justify-content:center;overflow:hidden;padding:var(--st,0px) 0 var(--sb,0px)}
 button{font:inherit;color:inherit}
 .app{width:100%;max-width:640px;display:flex;flex-direction:column;height:100%;padding:12px 16px 14px}
 header{display:flex;align-items:center;gap:12px;min-height:44px;margin-bottom:6px}
@@ -23,9 +23,9 @@ h1{font-size:18px;font-weight:600;margin:0;flex:1;white-space:nowrap;overflow:hi
 .btn{flex-shrink:0;padding:8px 14px;border-radius:10px;background:#ffffff14;border:1px solid #ffffff1a;color:var(--fg);text-decoration:none;white-space:nowrap;cursor:pointer;font-weight:500}.btn:hover{background:#ffffff1f}
 .pri{background:var(--grad);border:0;color:#fff;font-weight:600;padding:10px 20px;border-radius:11px;cursor:pointer}.pri:disabled{opacity:.5}
 .hero{display:flex;flex-direction:column;align-items:center;flex-shrink:0}
-.power{--pw:150px;width:var(--pw);height:var(--pw);flex-shrink:0;border-radius:50%;margin:10px auto 14px;display:grid;place-items:center;cursor:pointer;position:relative;background:#232127;border:1.5px solid #454154;transition:background .3s,box-shadow .3s,border-color .3s}
+.power{--pw:150px;width:var(--pw);height:var(--pw);flex-shrink:0;border-radius:50%;margin:10px auto 14px;display:grid;place-items:center;cursor:pointer;position:relative;background:#ffffff14;border:1.5px solid #ffffff29;transition:background .3s,box-shadow .3s,border-color .3s}
 .power svg.pi{width:46px;height:46px;stroke:#b9b3c8;stroke-width:2.1;fill:none;stroke-linecap:round;transition:.3s}
-.power.on{background:var(--grad);border-color:transparent;box-shadow:0 0 70px #7a5ce655,0 0 0 1px #ffffff10}.power.on svg.pi{stroke:#fff}
+.power.on{background:var(--grad);border-color:transparent;box-shadow:0 0 26px #b45cc04d,0 0 70px #a650a647,0 0 140px #8a55c838}.power.on svg.pi{stroke:#fff}
 .power svg.wv{position:absolute;left:14%;top:14%;width:72%;height:72%;opacity:0;transform:scale(.7);transition:opacity .3s,transform .4s cubic-bezier(.2,.8,.3,1);overflow:visible}.power.busy svg.wv{opacity:1;transform:none}.power.busy svg.pi{opacity:0;transform:scale(.6)}
 .wv .i,.wv .d{animation:wv 1.7s cubic-bezier(.45,0,.4,1) infinite paused;animation-delay:calc(var(--n)*.11s)}.wv .d{animation-name:hop;animation-delay:calc(var(--n)*.11s + .05s)}.busy .wv .i,.busy .wv .d,#boot .wv .i,#boot .wv .d{animation-play-state:running}
 @keyframes wv{0%,55%,100%{transform:none}25%{transform:translateY(-8px)}}@keyframes hop{0%,55%,100%{transform:none}25%{transform:translateY(-5px)}}
@@ -49,9 +49,9 @@ header .ib+.ib{margin-left:-8px}
 .chip .x2{display:flex;flex-direction:column;gap:2px;line-height:1.15}.chip .x2>span{display:flex;align-items:center;gap:7px}.chip .x2 small{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mut,#9b97a3)}.chip .x2 small .flag{width:15px;height:10px}
 .empty{background:var(--card);border-radius:14px;padding:18px 20px}.empty b{font-size:16px}.empty p{color:var(--mut);margin:6px 0 14px}
 .bottom{display:flex;gap:8px;justify-content:center;margin-top:10px;flex-shrink:0;flex-wrap:wrap}
-.chip{display:flex;align-items:center;gap:8px;background:#252329;border:1px solid #ffffff12;border-radius:22px;padding:4px 16px;min-height:44px;max-width:100%;cursor:pointer}.chip:hover{background:#2c2a31}
+.chip{display:flex;align-items:center;gap:8px;background:#ffffff12;border:1px solid #ffffff12;border-radius:22px;padding:4px 16px;min-height:44px;max-width:100%;cursor:pointer}.chip:hover{background:#2c2a31}
 .chip svg{width:16px;height:16px;fill:none;stroke:var(--acc);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.chip .flag svg{width:100%;height:100%}
-.seg{display:flex;background:#252329;border:1px solid #ffffff12;border-radius:22px;padding:4px;gap:2px}.seg button{border:0;background:none;color:var(--mut);padding:4px 14px;min-height:34px;border-radius:17px;cursor:pointer;white-space:nowrap}
+.seg{display:flex;background:#ffffff12;border:1px solid #ffffff12;border-radius:22px;padding:4px;gap:2px}.seg button{border:0;background:none;color:var(--mut);padding:4px 14px;min-height:34px;border-radius:17px;cursor:pointer;white-space:nowrap}
 .seg button.on{background:linear-gradient(90deg,#7a5ce6,#b056a8);color:#fff}
 .tabs{display:flex;background:#ffffff0a;border:1px solid #ffffff10;border-radius:12px;padding:4px;margin-bottom:12px;flex-shrink:0}.tabs button{flex:1;border:0;background:none;color:var(--mut);min-height:34px;padding:4px 6px;border-radius:9px;cursor:pointer}.tabs button.on{background:#ffffff1a;color:var(--fg)}
 .card{background:var(--card);border:1px solid #ffffff0d;border-radius:14px;padding:16px 18px;margin-bottom:10px}.card h3{margin:0 0 4px;font-size:15px;font-weight:600}.m{color:var(--mut);font-size:13px;margin:4px 0 0}
@@ -65,12 +65,12 @@ textarea{min-height:150px;resize:vertical;font-family:ui-monospace,Consolas,mono
 .subc .bar{height:4px;border-radius:2px;background:#ffffff26;margin-top:8px;overflow:hidden}.subc .bar i{display:block;height:100%;background:var(--grad)}
 .acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
 pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consolas,monospace;color:#cfc9dc;margin:0}
-.sheet{position:fixed;left:0;top:0;right:0;bottom:0;background:#0009;display:none;align-items:flex-end;justify-content:center;z-index:5}.sheet.open{display:flex}
+.sheet{position:fixed;left:0;top:0;right:0;bottom:0;background:#0009;display:none;align-items:flex-end;justify-content:center;z-index:5;padding-bottom:var(--sb,0px)}.sheet.open{display:flex}
 .pane{overscroll-behavior:contain;background:#1e1c24;border:1px solid #ffffff18;width:100%;max-width:640px;border-radius:18px 18px 0 0;padding:18px;max-height:88%;max-height:calc(100dvh - 24px);overflow:auto}
 .pane h2{font-size:17px;margin:0 0 8px}
 .menu{position:fixed;z-index:6;background:#1e1c26fa;border:1px solid #ffffff24;border-radius:12px;padding:5px;min-width:230px;max-width:calc(100vw - 16px);max-height:calc(100% - 16px);overflow:auto;display:none;box-shadow:0 12px 40px #0008}.menu.open{display:block}
 .menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:8px;cursor:pointer}.menu button:hover{background:#ffffff14}.menu button small{display:block;color:var(--mut);font-size:12px}.menu button.on{color:var(--acc)}
-.toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%) translateY(10px);background:#2a2733f7;border:1px solid #ffffff26;border-radius:12px;padding:10px 16px;opacity:0;transition:.2s;max-width:92%;text-align:center;pointer-events:none;z-index:9}
+.toast{position:fixed;left:50%;bottom:calc(76px + var(--sb,0px));transform:translateX(-50%) translateY(10px);background:#2a2733f7;border:1px solid #ffffff26;border-radius:12px;padding:10px 16px;opacity:0;transition:.2s;max-width:92%;text-align:center;pointer-events:none;z-index:9}
 .toast.show{opacity:1;transform:translateX(-50%)}.toast.bad{border-color:#ef5b5b88}
 .cnt{color:var(--mut);font-size:12.5px;flex:1}
 @media (max-width:420px){.app{padding-left:12px;padding-right:12px}.chip{padding:4px 13px}.seg button{padding:4px 11px}.srv{padding:10px 14px;gap:14px}.sp{gap:4px 12px}}
@@ -90,7 +90,7 @@ body{font-size:16px}
 @media (max-width:340px){header{gap:8px}.logo{width:30px;height:30px}h1{font-size:15px}header .ib+.ib{margin-left:-12px}}
 @media (max-height:660px){.power{--pw:116px;margin:4px auto 10px}.power svg.pi{width:38px;height:38px}}
 /* низкий экран: прокручивается вся страница, кнопки внизу остаются на месте */
-@media (max-width:599px) and (max-height:660px){#pMain.on{display:block;overflow:auto}#quick{overflow:visible}.bottom{position:sticky;bottom:0;margin-top:0;padding-top:8px;background:var(--bg)}}
+@media (max-width:599px) and (max-height:660px){#pMain.on{display:block;overflow:auto}#quick{overflow:visible}.bottom{position:sticky;bottom:0;margin-top:0;padding-top:8px;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}}
 /* телефон боком, планшет, широкое окно: слева подключение, справа серверы */
 @media (min-width:600px) and (max-height:560px),(min-width:840px){.app{max-width:1120px}
  #pMain.on{display:grid;grid-template:"plan plan" auto "updb updb" auto "hero sec" auto "hero quick" minmax(0,1fr) "bottom quick" auto/minmax(250px,5fr) minmax(0,7fr);column-gap:24px}
@@ -121,7 +121,91 @@ body{font-size:16px}
 /* 22.12: на широком окне каждая колонка прокручивается сама, левая (профили, списки) остаётся на виду */
 #rtSites{overflow:hidden}#rtSites .cols{height:100%;grid-template-rows:minmax(0,1fr)}#rtSites .colL,#rtSites .colR{min-height:0;max-height:100%;overflow:auto;margin:0 -6px;padding:0 6px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* запасной неподвижный фон, если графика слабая; рисует glow.js */
+html:before{content:"";position:fixed;z-index:-1;top:0;left:0;width:100%;height:100%;pointer-events:none;background:radial-gradient(90vmax 80vmax at 20% 0,#6656ee33,#6656ee14 45%,transparent 75%),radial-gradient(90vmax 80vmax at 90% 90%,#a650a62b,#a650a611 45%,transparent 75%)}
+.glow{position:fixed;z-index:-1;top:0;left:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .6s}.glow.on{opacity:1}
 </style></head><body>
+<script id="glow" data-in>
+/* Свечение кабинета и страницы входа (27.12, T-62). Один непрозрачный холст по размеру экрана, стыков слоёв нет. Пятна стоят на высоком поле: при прокрутке экран спускается по нему вдвое медленнее содержимого.
+   Шум меньше одной ступени цвета прячет полосы на тёмных оттенках. Положение берётся по часам, поэтому при переходе между страницами не прыгает.
+   Файл запускается дважды: на странице и в отдельном потоке, где рисует. Если графика слабая или зависла, страница работает, а виден неподвижный фон из account.css.
+   Копия этого файла вставлена в apps/desktop/ui.html (окно Android, Linux, macOS); одинаковость проверяет tests/test_design.py */
+if (typeof document === 'undefined') onmessage = first => {
+  const { c, still } = first.data, g = c.getContext('webgl', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power', failIfMajorPerformanceCaveat: true });
+  if (!g) return postMessage(0);
+  const sh = (t, s) => { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); return o; }, p = g.createProgram();
+  g.attachShader(p, sh(g.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
+  g.attachShader(p, sh(g.FRAGMENT_SHADER, `precision highp float;
+uniform vec2 r;uniform float y;uniform vec4 b[6];uniform vec4 k[6];
+float h(vec2 q){vec3 v=fract(vec3(q.xyx)*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
+void main(){
+  float m=max(r.x,r.y);vec2 u=vec2(gl_FragCoord.x/r.x,(r.y-gl_FragCoord.y)/m+y);vec3 o=vec3(31.,30.,35.);
+  for(int i=0;i<6;i++){vec2 d=u-b[i].xy;d.x*=r.x/m;d.y=mod(d.y+1.,2.)-1.;d/=b[i].z;o+=(k[i].rgb-o)*k[i].a*exp(-dot(d,d));}
+  vec2 f=gl_FragCoord.xy;
+  o+=vec3(h(f)+h(f+71.),h(f+17.)+h(f+89.),h(f+37.)+h(f+113.))-1.;
+  gl_FragColor=vec4(o/255.,1.);}`));
+  g.linkProgram(p);
+  if (!g.getProgramParameter(p, g.LINK_STATUS)) return postMessage(0);
+  g.useProgram(p); g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
+  const a = g.getAttribLocation(p, 'a'); g.enableVertexAttribArray(a); g.vertexAttribPointer(a, 2, g.FLOAT, false, 0, 0);
+  const U = n => g.getUniformLocation(p, n), ub = U('b'), ur = U('r'), uy = U('y');
+  // поле высотой 2 (в наибольших сторонах экрана), дальше повтор. Пятно: центр x, y сверху вниз; размах x, y; период x, y в секундах; размер; цвет и сила
+  const B = [[.25, .05, .16, .08, 173, 131, .46, 102, 86, 238, .3], [.85, .38, .14, .09, 149, 197, .42, 166, 80, 166, .27], [.2, .72, .16, .08, 211, 163, .42, 184, 85, 122, .22],
+    [.8, 1.06, .16, .09, 139, 181, .46, 91, 75, 234, .3], [.25, 1.4, .15, .08, 227, 157, .42, 150, 82, 205, .27], [.8, 1.7, .14, .08, 191, 143, .4, 184, 80, 140, .2]];
+  g.uniform4fv(U('k'), B.flatMap(q => q.slice(7)));
+  const pos = new Float32Array(24), raf = self.requestAnimationFrame ? f => requestAnimationFrame(f) : f => setTimeout(() => f(performance.now()), 16);
+  let { w, h, d, y, on } = first.data, to = y, last = -99, most = w < 860 ? 1 : 1.5, wait = false;
+  const draw = () => {
+    const t = Date.now() / 1000, a = (T, i) => 2 * Math.PI * (t % T / T) + i * 1.9;
+    B.forEach((q, i) => pos.set([q[0] + q[2] * Math.sin(a(q[4], i)), q[1] + q[3] * Math.cos(a(q[5], i)), q[6], 0], i * 4));
+    g.uniform1f(uy, y * .5 / Math.max(w, h) % 2); g.uniform4fv(ub, pos); g.drawArrays(g.TRIANGLES, 0, 3);
+  };
+  const size = () => { const k = Math.min(d || 1, most); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); g.viewport(0, 0, c.width, c.height); g.uniform2f(ur, c.width, c.height); draw(); };
+  const tick = n => {
+    wait = false; if (!on) return;
+    const e = to - y, go = Math.abs(e) > .5;       // при прокрутке — каждый кадр с мягким доездом, в покое — 20 раз в секунду
+    if (go || n - last >= 48) { y += go ? e * (1 - Math.exp(-Math.min(n - last, 50) / 90)) : e; last = n; draw(); }
+    next();
+  };
+  const next = () => { if (!wait && !still) { wait = true; raf(tick); } };
+  onmessage = e => { const m = e.data; if (m.w) { ({ w, h, d } = m); size(); } if ('y' in m) to = m.y; if ('on' in m) { on = m.on; next(); } };
+  // замер кадра: дольше 12 мс — точек вчетверо меньше; всё равно долго — остаётся запасной фон
+  const o = new Uint8Array(4), cost = () => { const go = () => { draw(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, o); }; go(); const n = performance.now(); go(); return performance.now() - n; };
+  size();
+  if (cost() > 12) { most = .5; size(); if (cost() > 12) return postMessage(0); }
+  // показываем после восьми кадров подряд, если в холсте настоящие точки (основа не темнее 25): у слабой графики первые кадры бывают чёрными или тянутся секундами
+  let k = 0, t0 = performance.now();
+  const warm = () => {
+    draw(); if (++k < 8) return raf(warm);
+    g.readPixels(c.width >> 1, c.height >> 1, 1, 1, g.RGBA, g.UNSIGNED_BYTE, o);
+    if (o[0] < 25 || o[2] < 25 || performance.now() - t0 > 1500) return postMessage(0);
+    postMessage(1); next();
+  };
+  raf(warm);
+};
+else (() => {
+  const c = document.createElement('canvas'), me = document.currentScript;
+  if (!c.transferControlToOffscreen || !self.Worker || !self.ResizeObserver || !me) return;
+  c.className = 'glow'; c.setAttribute('aria-hidden', 'true'); document.documentElement.append(c);
+  let w; const off = () => { w && w.terminate(); c.remove(); }, box = () => ({ w: c.clientWidth, h: c.clientHeight, d: devicePixelRatio });
+  try {
+    w = new Worker(me.src || URL.createObjectURL(new Blob([me.textContent], { type: 'text/javascript' }))); const o = c.transferControlToOffscreen();
+    w.postMessage({ c: o, ...box(), y: scrollY, on: !document.hidden, still: matchMedia('(prefers-reduced-motion:reduce)').matches }, [o]);
+  } catch { return off(); }
+  const slow = setTimeout(off, 6000);
+  w.onerror = off;
+  w.onmessage = e => {
+    clearTimeout(slow); if (!e.data) return off();
+    c.classList.add('on');
+    let was = c.clientWidth + 'x' + c.clientHeight;
+    new ResizeObserver(() => { const n = c.clientWidth + 'x' + c.clientHeight; if (n !== was) { was = n; w.postMessage(box()); } }).observe(c);
+    // в приложениях (ui.html, data-in) прокручивается не страница, а список внутри неё
+    const go = e => { const t = e && e.target, y = me.dataset.in === undefined ? scrollY : t && t.scrollHeight > t.clientHeight ? t.scrollTop : null; if (y !== null) w.postMessage({ y }); };
+    addEventListener('scroll', go, { passive: true, capture: me.dataset.in !== undefined }); go();
+    document.addEventListener('visibilitychange', () => w.postMessage({ on: !document.hidden }));
+  };
+})();
+</script>
 <div id="boot" aria-hidden="true"></div>
 <div class="app">
  <header id="hd"></header>

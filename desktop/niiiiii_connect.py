@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.3.4"
+VER = "1.3.5"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -1185,7 +1185,7 @@ class H(BaseHTTPRequestHandler):
     def send(s, code, body, ctype="application/json; charset=utf-8"):
         b = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         s.send_response(code); s.send_header("Content-Type", ctype); s.send_header("Cache-Control", "no-store")
-        s.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; img-src 'self' data:"); s.end_headers(); s.wfile.write(b)
+        s.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src blob:"); s.end_headers(); s.wfile.write(b)
 
     def host_ok(s):     # 11.12, аудит: защита от подмены DNS (чужой сайт на 127.0.0.1) — только свой адрес
         return s.headers.get("Host") in (f"127.0.0.1:{s.server.server_port}", f"localhost:{s.server.server_port}")
