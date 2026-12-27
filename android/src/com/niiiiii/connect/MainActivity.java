@@ -36,14 +36,25 @@ public class MainActivity extends Activity {
         v.animate().alpha(0).setDuration(300).withEndAction(() -> { if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v); });
     }
     String edges;       // отступы системных полос для страницы
+    // 27.12 (T-65): две темы. Выбор человека (set.theme), иначе — тема телефона; те же цвета, что --base в ui.html
+    android.widget.FrameLayout frame;
+    String sys() { return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES ? "dark" : "light"; }
+    boolean light() { String t = core.set.optString("theme"); return (t.equals("light") || t.equals("dark") ? t : sys()).equals("light"); }
+    int base() { return Color.parseColor(light() ? "#f4f2fa" : "#100e1a"); }
+    @SuppressWarnings("deprecation") void paint() {
+        boolean l = light(); web.setBackgroundColor(base()); frame.setBackgroundColor(base());
+        int bars = Build.VERSION.SDK_INT >= 30 ? Color.TRANSPARENT : Color.parseColor(l ? "#ece8f8" : "#1c1934"); getWindow().setStatusBarColor(bars); getWindow().setNavigationBarColor(bars);
+        android.view.View d = getWindow().getDecorView(); int f = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;      // тёмные часы и кнопки на светлом
+        if (Build.VERSION.SDK_INT >= 30) { int m = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS; d.getWindowInsetsController().setSystemBarsAppearance(l ? m : 0, m); }
+        else d.setSystemUiVisibility(l ? d.getSystemUiVisibility() | f : d.getSystemUiVisibility() & ~f);
+    }
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         core = Core.get(this); current = this;
-        int bars = Build.VERSION.SDK_INT >= 30 ? Color.TRANSPARENT : Color.parseColor("#262335"); getWindow().setStatusBarColor(bars); getWindow().setNavigationBarColor(bars);
-        web = new WebView(this); web.setBackgroundColor(Color.parseColor("#141219"));
+        web = new WebView(this);
         // Android 15: окно на весь экран. 21.12: отступы даёт рамка вокруг страницы, а не сама страница: WebView свой padding не учитывает,
         // и содержимое уходило под строку состояния и кнопки. ime — чтобы клавиатура не закрывала поля ввода
-        android.widget.FrameLayout frame = new android.widget.FrameLayout(this); frame.setBackgroundColor(Color.parseColor("#141219")); frame.addView(web);
+        frame = new android.widget.FrameLayout(this); frame.addView(web); paint();
         // 27.12 (T-63): фон страницы идёт под строку состояния и кнопки, иначе полосы другого цвета. Отступы сверху и снизу страница берёт из --st и --sb
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false); getWindow().setNavigationBarContrastEnforced(false);
@@ -71,7 +82,7 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "NC");
         setContentView(frame);
         // «Волна», пока грузится страница; снимает её сама страница (booted). Поверх всего окна, чтобы логотип не сдвинулся с места, где стоял фоном
-        splash = new android.widget.ImageView(this); splash.setScaleType(android.widget.ImageView.ScaleType.CENTER); splash.setBackgroundColor(Color.parseColor("#141219")); splash.setImageResource(R.drawable.wave);
+        splash = new android.widget.ImageView(this); splash.setScaleType(android.widget.ImageView.ScaleType.CENTER); splash.setBackgroundColor(base()); splash.setImageResource(R.drawable.wave);
         ((android.view.ViewGroup) getWindow().getDecorView()).addView(splash, new android.view.ViewGroup.LayoutParams(-1, -1));
         if (splash.getDrawable() instanceof android.graphics.drawable.Animatable) ((android.graphics.drawable.Animatable) splash.getDrawable()).start();
         ui.postDelayed(this::booted, 8000);
@@ -120,7 +131,7 @@ public class MainActivity extends Activity {
     static void refresh() { MainActivity a = current; if (a != null) a.ui.post(() -> { if (a.web != null) a.web.evaluateJavascript("typeof api=='function'&&api('state').then(draw)", null); }); }
     /** размер шрифта системы: учитываем до 150 %, дальше экран программы не помещается */
     void textZoom() { web.getSettings().setTextZoom(Math.round(100 * Math.min(1.5f, getResources().getConfiguration().fontScale))); }
-    @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); if (web != null) textZoom(); }
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); if (web != null) { textZoom(); paint(); web.evaluateJavascript("window.Theme&&Theme.show()", null); } }
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
@@ -143,6 +154,7 @@ public class MainActivity extends Activity {
     }
 
     final class Bridge {
+        @JavascriptInterface public String look() { return core.set.optString("theme") + "," + sys(); }
         @JavascriptInterface public void call(final String id, final String path, final String args) {
             pool.submit(() -> {
                 String out;
@@ -249,6 +261,7 @@ public class MainActivity extends Activity {
                     String cur = r.v.optString("cur"); core.set.put("route", r.v).put("mode", cur.equals("blocked") ? "split" : cur.equals("all") ? "global" : "sub");
                 }
                 for (String k : new String[]{"hwid", "auto", "autoupd"}) if (a.has(k)) core.set.put(k, a.optBoolean(k));
+                String th = a.optString("theme", "-"); if (th.isEmpty() || th.equals("light") || th.equals("dark")) { core.set.put("theme", th); ui.post(this::paint); }
                 JSONArray pf = a.optJSONArray("poff");
                 if (pf != null) { JSONArray r = new JSONArray(); for (int i = 0; i < pf.length() && i < 200; i++) { String v = pf.optString(i); if (Core.known(v)) r.put(v); } core.set.put("poff", r); }
                 JSONObject ru = a.optJSONObject("rules");
@@ -293,7 +306,7 @@ public class MainActivity extends Activity {
             deep = null;
             o.put("set", new JSONObject().put("mode", core.set.optString("mode", "sub")).put("tun", true).put("hwid", core.set.optBoolean("hwid", true)).put("socks", Core.SOCKS).put("http", 0)
                     .put("auto", core.set.optBoolean("auto")).put("rules", core.set.optJSONObject("rules")).put("apps", core.set.optJSONArray("apps")).put("poff", core.set.optJSONArray("poff")).put("autoupd", core.set.optBoolean("autoupd", true))
-                    .put("route", core.set.optJSONObject("route") == null ? JSONObject.NULL : core.set.optJSONObject("route")).put("logv", core.set.optLong("logv", 0)));
+                    .put("route", core.set.optJSONObject("route") == null ? JSONObject.NULL : core.set.optJSONObject("route")).put("logv", core.set.optLong("logv", 0)).put("theme", core.set.optString("theme")));
             JSONObject sr = core.subRoute(); o.put("subroute", sr == null ? JSONObject.NULL : sr).put("geo", core.geoInfo());
             o.put("upd", upd);
             JSONArray subs = new JSONArray(), cs = core.subs, cv = core.srvs;      // свои ссылки: обновление подписки подменяет списки целиком

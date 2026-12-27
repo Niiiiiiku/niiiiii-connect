@@ -6,7 +6,7 @@
 import base64, hashlib, json, os, platform, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VER = "1.3.5"
+VER = "1.3.6"
 MAC = sys.platform == "darwin"
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("NC_DATA") or (os.path.join(HOME, "Library/Application Support/Niiiiii Connect") if MAC else os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "niiiiii-connect"))
@@ -1150,7 +1150,7 @@ def state():
     st = ST; subs = []
     for sb in st.subs:
         subs.append({**{k: sb.get(k) for k in ("id", "name", "count", "updated", "error", "upload", "download", "total", "expire", "web", "support", "announce")}, "ours": ours(sb.get("url") or "")})
-    return {"ver": VER, "os": OS_NAME, "on": CORE.on, "since": CORE.since, "line": st.set.get("line"), "set": {k: st.set.get(k) for k in ("mode", "tun", "socks", "http", "hwid", "auto", "autoupd", "rules", "route", "logv")}, "upd": UPD,
+    return {"ver": VER, "os": OS_NAME, "on": CORE.on, "since": CORE.since, "line": st.set.get("line"), "set": {k: st.set.get(k) for k in ("mode", "tun", "socks", "http", "hwid", "auto", "autoupd", "rules", "route", "logv", "theme")}, "upd": UPD,
             "subs": subs, "srvs": [{"key": srvkey(x), "name": x["name"], "kind": x.get("kind", ""), "sub": x["sub"], "ping": PINGS.get(srvkey(x)), "real": srvkey(x) in REAL} for x in st.srvs],
             "core": bool(xray_path()), "pinged": PINGED, "subroute": next((x["routing"] for x in st.subs if x.get("routing")), None), "geo": geo_info()}
 
@@ -1193,7 +1193,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(s):
         u = urllib.parse.urlsplit(s.path)
         if not s.host_ok(): return s.send(403, {"err": "нет доступа"})
-        if u.path == "/" and urllib.parse.parse_qs(u.query).get("k", [""])[0] == TOKEN: return s.send(200, PAGE.replace("%TOKEN%", TOKEN).encode(), "text/html; charset=utf-8")
+        if u.path == "/" and urllib.parse.parse_qs(u.query).get("k", [""])[0] == TOKEN: return s.send(200, PAGE.replace("%TOKEN%", TOKEN).replace("%THEME%", ST.set.get("theme") if ST.set.get("theme") in ("light", "dark") else "").encode(), "text/html; charset=utf-8")
         s.send(404, {"err": "нет"})
 
     def do_POST(s):
@@ -1232,6 +1232,7 @@ class H(BaseHTTPRequestHandler):
                 ST.set["route"] = rr; ST.set["mode"] = {"blocked": "split", "all": "global"}.get(rr["cur"], "sub")
             for k in ("tun", "hwid", "auto", "autoupd"):
                 if k in a: ST.set[k] = bool(a[k])
+            if a.get("theme") in ("", "light", "dark"): ST.set["theme"] = a["theme"]          # 27.12 (T-65)
             if isinstance(a.get("rules"), dict): ST.set["rules"] = {k: str(a["rules"].get(k) or "")[:100000] for k in ("proxy", "direct", "block")}
             ST.save()
             if CORE.on and ("mode" in a or "tun" in a or "rules" in a or "route" in a): err = CORE.reconnect()

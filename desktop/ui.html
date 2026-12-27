@@ -1,77 +1,86 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Niiiiii Connect</title>
+<script>
+/* Тема (27.12, T-65): как в системе, пока человек не выбрал другую. Выбор лежит в настройках программы: Linux и macOS вписывают его в страницу, Android отдаёт вместе с темой системы (NC.look) */
+(()=>{const H=document.documentElement,M=matchMedia("(prefers-color-scheme:light)"),ok=v=>v=="light"||v=="dark"?v:"",look=()=>window.NC&&NC.look?NC.look().split(","):["",""];
+let own=ok("%THEME%")||ok(look()[0]);
+const T=window.Theme={own:()=>own,sys:()=>ok(look()[1])||(M.matches?"light":"dark"),show(){H.dataset.theme=own||T.sys();dispatchEvent(new Event("theme"))},pick(v){own=ok(v);T.show()}};
+T.show();const f=()=>T.show();M.addEventListener?M.addEventListener("change",f):M.addListener(f)})();
+</script>
 <!-- 11.12: окно Android, Linux и macOS — один в один с Windows (NiiiiiiGame.cs/ui.xaml): цвета, флаги, подписи серверов, скорость, маршруты -->
 <style>
-:root{--bg:#141219;--card:#ffffff12;--card2:#ffffff1f;--sel:#a796ff2e;--selb:#a796ff;--line:#ffffff14;--fg:#f2eff8;--mut:#c0bacd;--acc:#c2b7ff;--good:#34c77b;--warn:#f2b53a;--bad:#ef5b5b;
- --grad:linear-gradient(135deg,#6656ee,#a650a6 65%,#b8557a)}
-html{color-scheme:dark}*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%}
-html{background:var(--bg)}body{color:var(--fg);font:14px/1.4 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,Ubuntu,sans-serif;display:flex;justify-content:center;overflow:hidden;padding:var(--st,0px) 0 var(--sb,0px)}
+/* 27.12 (T-65): две темы. Цвета — из portal/account.css, одинаковость проверяет tests/test_design.py */
+:root{color-scheme:dark;--ov:190,176,255;--base:#100e1a;--pop:#1f1b33;--shd:#0009;--gl:#2d2750a8;--gl2:#3a3364bf;--fg:#efedf8;--mut:#b0a9c9;--line:#b9adff1f;--edge:#b9adff47;--well:#0b091373;--pill:#2d275099;--pline:#b9adff29;--tint:#8f7dff2b;--selb:#8f7dff;--acc:#beb3ff;--bad:#ff9a9a;--good:#34c77b;--warn:#f2b53a;--warnt:#f2b53a;
+ --grad:linear-gradient(135deg,#6656ee,#a650a6 65%,#b8557a);--grad2:linear-gradient(90deg,#7558e8,#a850a4)}
+:root[data-theme=light]{color-scheme:light;--ov:52,34,110;--base:#f4f2fa;--pop:#fff;--shd:#3a2a6630;--gl:#ffffffa8;--gl2:#fffffff0;--fg:#1d1a27;--mut:#575068;--line:#34226e1c;--edge:#34226e4d;--well:#ffffff8c;--pill:#ffffff80;--pline:#34226e24;--tint:#6656ee1f;--selb:#6656ee;--acc:#4c37c4;--bad:#b0203a;--good:#0b6035;--warn:#e5a11c;--warnt:#7a4a00}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%}
+html{background:var(--base)}body{color:var(--fg);font:14px/1.4 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,Ubuntu,sans-serif;display:flex;justify-content:center;overflow:hidden;padding:var(--st,0px) 0 var(--sb,0px)}
 button{font:inherit;color:inherit}
 .app{width:100%;max-width:640px;display:flex;flex-direction:column;height:100%;padding:12px 16px 14px}
 header{display:flex;align-items:center;gap:12px;min-height:44px;margin-bottom:6px}
 .logo{width:36px;height:36px;flex-shrink:0;display:block}
 h1{font-size:18px;font-weight:600;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ib{background:none;border:0;color:var(--mut);width:38px;height:38px;border-radius:9px;display:grid;place-items:center;cursor:pointer;flex-shrink:0}.ib:hover,.ib:active{background:#ffffff14;color:var(--fg)}
+.ib{background:none;border:0;color:var(--mut);width:38px;height:38px;border-radius:9px;display:grid;place-items:center;cursor:pointer;flex-shrink:0}.ib:hover,.ib:active{background:rgba(var(--ov),0.078);color:var(--fg)}
 .ib svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .page{display:none;flex:1;min-height:0;flex-direction:column}.page.on{display:flex}
 .scroll{flex:1;min-height:0;overflow:auto;margin:0 -6px;padding:0 6px}
-.banner{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:9px 9px 9px 14px;border-radius:12px;background:#ffffff12;border:1px solid #ffffff24;font-size:13px;line-height:1.38;flex-shrink:0}.banner[hidden]{display:none}
-.banner>div{flex:1;min-width:0}.banner .bar{height:4px;border-radius:2px;background:#ffffff26;margin-top:6px;overflow:hidden}.banner .bar i{display:block;height:100%;border-radius:2px;background:var(--grad)}
+.banner{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:9px 9px 9px 14px;border-radius:12px;background:var(--gl);border:1px solid var(--pline);font-size:13px;line-height:1.38;flex-shrink:0}.banner[hidden]{display:none}
+.banner>div{flex:1;min-width:0}.banner .bar{height:4px;border-radius:2px;background:rgba(var(--ov),0.149);margin-top:6px;overflow:hidden}.banner .bar i{display:block;height:100%;border-radius:2px;background:var(--grad)}
 .banner .pt{display:block;color:var(--mut);font-size:12px;margin-top:3px}
 .banner.w1{background:#e8a33d24;border-color:#e8a33d66}.banner.w1 .bar i{background:#e8a33d}.banner.w2{background:#ef5b5b2e;border-color:#ef5b5b66}.banner.w2 .bar i{background:var(--bad)}
-.btn{flex-shrink:0;padding:8px 14px;border-radius:10px;background:#ffffff14;border:1px solid #ffffff1a;color:var(--fg);text-decoration:none;white-space:nowrap;cursor:pointer;font-weight:500}.btn:hover{background:#ffffff1f}
+.btn{flex-shrink:0;padding:8px 14px;border-radius:10px;background:rgba(var(--ov),0.078);border:1px solid rgba(var(--ov),0.102);color:var(--fg);text-decoration:none;white-space:nowrap;cursor:pointer;font-weight:500}.btn:hover{background:rgba(var(--ov),0.122)}
 .pri{background:var(--grad);border:0;color:#fff;font-weight:600;padding:10px 20px;border-radius:11px;cursor:pointer}.pri:disabled{opacity:.5}
 .hero{display:flex;flex-direction:column;align-items:center;flex-shrink:0}
-.power{--pw:150px;width:var(--pw);height:var(--pw);flex-shrink:0;border-radius:50%;margin:10px auto 14px;display:grid;place-items:center;cursor:pointer;position:relative;background:#ffffff14;border:1.5px solid #ffffff29;transition:background .3s,box-shadow .3s,border-color .3s}
-.power svg.pi{width:46px;height:46px;stroke:#b9b3c8;stroke-width:2.1;fill:none;stroke-linecap:round;transition:.3s}
+.power{--pw:150px;width:var(--pw);height:var(--pw);flex-shrink:0;border-radius:50%;margin:10px auto 14px;display:grid;place-items:center;cursor:pointer;position:relative;background:var(--gl);border:1.5px solid var(--pline);transition:background .3s,box-shadow .3s,border-color .3s}
+.power svg.pi{width:46px;height:46px;stroke:var(--mut);stroke-width:2.1;fill:none;stroke-linecap:round;transition:.3s}
 .power.on{background:var(--grad);border-color:transparent;box-shadow:0 0 26px #b45cc04d,0 0 70px #a650a647,0 0 140px #8a55c838}.power.on svg.pi{stroke:#fff}
-.power svg.wv{position:absolute;left:14%;top:14%;width:72%;height:72%;opacity:0;transform:scale(.7);transition:opacity .3s,transform .4s cubic-bezier(.2,.8,.3,1);overflow:visible}.power.busy svg.wv{opacity:1;transform:none}.power.busy svg.pi{opacity:0;transform:scale(.6)}
+.power svg.wv{position:absolute;left:14%;top:14%;width:72%;height:72%;opacity:0;transform:scale(.7);transition:opacity .3s,transform .4s cubic-bezier(.2,.8,.3,1);overflow:visible}.power.busy svg.wv{opacity:1;transform:none}:root[data-theme=light] .power:not(.on) .wv g{fill:var(--selb)}.power.busy svg.pi{opacity:0;transform:scale(.6)}
 .wv .i,.wv .d{animation:wv 1.7s cubic-bezier(.45,0,.4,1) infinite paused;animation-delay:calc(var(--n)*.11s)}.wv .d{animation-name:hop;animation-delay:calc(var(--n)*.11s + .05s)}.busy .wv .i,.busy .wv .d,#boot .wv .i,#boot .wv .d{animation-play-state:running}
 @keyframes wv{0%,55%,100%{transform:none}25%{transform:translateY(-8px)}}@keyframes hop{0%,55%,100%{transform:none}25%{transform:translateY(-5px)}}
-#boot{position:fixed;top:0;right:0;bottom:0;left:0;z-index:99;display:grid;place-items:center;background:#141219;transition:opacity .35s}#boot.off{opacity:0;pointer-events:none}#boot[hidden]{display:none}#boot svg{width:112px;height:112px;overflow:visible}
+#boot{position:fixed;top:0;right:0;bottom:0;left:0;z-index:99;display:grid;place-items:center;background:var(--base);transition:opacity .35s}#boot.off{opacity:0;pointer-events:none}#boot[hidden]{display:none}#boot svg{width:112px;height:112px;overflow:visible}
 .status{font-size:23px;font-weight:600;text-align:center}.sub{color:var(--mut);text-align:center;margin-top:2px;min-height:20px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 1.3.4: сервер не отвечает или подписка не обновилась — строка с кнопкой кабинета */
-.cabh{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:8px;color:var(--warn);font-size:13.5px;white-space:nowrap}.cabh[hidden]{display:none}.cabh .btn{display:inline-flex;align-items:center;padding:6px 14px 6px 11px}.cabh .btn svg{width:17px;height:17px;margin-right:7px;fill:none;stroke:var(--mut);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-header .ib+.ib{margin-left:-8px}
+.cabh{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:8px;color:var(--warnt);font-size:13.5px;white-space:nowrap}.cabh[hidden]{display:none}.cabh .btn{display:inline-flex;align-items:center;padding:6px 14px 6px 11px}.cabh .btn svg{width:17px;height:17px;margin-right:7px;fill:none;stroke:var(--mut);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+header .ib+.ib{margin-left:-8px}@media (max-width:459px){.logo~.thm{display:none}}
 .stats{width:100%;margin-top:10px}.stats[hidden]{display:none}.sp{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;font-weight:600;white-space:nowrap}.sp em{font-style:normal;color:var(--acc);margin-right:5px}.sp em.u{color:var(--mut)}.sp span.m{color:var(--mut);font-weight:400;margin-right:5px;font-size:14px}
 .chart{display:block;width:100%;height:34px;margin-top:8px}
 .sec{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;color:var(--mut);margin:12px 2px 4px;flex-shrink:0;min-height:38px}.sec>span{display:flex;align-items:center;gap:2px}
 .lk{color:var(--acc);background:none;border:0;cursor:pointer;padding:8px 2px 8px 8px;white-space:nowrap}
 .grp{color:var(--mut);font-size:13px;font-weight:600;margin:12px 4px 8px}.grp:first-child{margin-top:2px}
 .grp.mg{display:flex;align-items:center;gap:6px;margin-bottom:4px}.grp.mg span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.grp.mg small{font-weight:400;font-size:12px}.grp.mg .ib{width:34px;height:34px}
-.srv{display:flex;align-items:center;gap:16px;background:var(--card);border:1.5px solid transparent;border-radius:12px;padding:11px 18px;margin-bottom:8px;cursor:pointer;transition:background .15s}
-.srv:hover{background:var(--card2)}.srv.sel{border-color:var(--selb);background:var(--sel)}
+.srv{display:flex;align-items:center;gap:16px;background:var(--gl);border:1.5px solid transparent;border-radius:12px;padding:11px 18px;margin-bottom:8px;cursor:pointer;transition:background .15s}
+.srv:hover{background:var(--gl2)}.srv.sel{border-color:var(--selb);background:linear-gradient(var(--tint),var(--tint)),var(--gl)}
 .srv>div{flex:1;min-width:0}.srv b{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.srv small{color:var(--mut);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
-.ms{font-weight:600;white-space:nowrap}.ms.g{color:var(--good)}.ms.w{color:var(--warn)}.ms.b{color:var(--bad)}.ms.n{color:var(--mut)}
-.flag{width:45px;height:30px;border-radius:6px;overflow:hidden;flex-shrink:0;display:block}.flag svg{display:block;width:100%;height:100%}
+.ms{font-weight:600;white-space:nowrap}.ms.g{color:var(--good)}.ms.w{color:var(--warnt)}.ms.b{color:var(--bad)}.ms.n{color:var(--mut)}
+.flag{width:45px;height:30px;border-radius:6px;overflow:hidden;flex-shrink:0;display:block;box-shadow:0 0 0 1px rgba(var(--ov),.2)}.flag svg{display:block;width:100%;height:100%}
 .chip .flag{width:21px;height:14px;border-radius:3px}
 .chip .x2{display:flex;flex-direction:column;gap:2px;line-height:1.15}.chip .x2>span{display:flex;align-items:center;gap:7px}.chip .x2 small{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mut,#9b97a3)}.chip .x2 small .flag{width:15px;height:10px}
-.empty{background:var(--card);border-radius:14px;padding:18px 20px}.empty b{font-size:16px}.empty p{color:var(--mut);margin:6px 0 14px}
+.empty{background:var(--gl);border-radius:14px;padding:18px 20px}.empty b{font-size:16px}.empty p{color:var(--mut);margin:6px 0 14px}
 .bottom{display:flex;gap:8px;justify-content:center;margin-top:10px;flex-shrink:0;flex-wrap:wrap}
-.chip{display:flex;align-items:center;gap:8px;background:#ffffff12;border:1px solid #ffffff12;border-radius:22px;padding:4px 16px;min-height:44px;max-width:100%;cursor:pointer}.chip:hover{background:#2c2a31}
+.chip{display:flex;align-items:center;gap:8px;background:var(--pill);border:1px solid var(--pline);border-radius:22px;padding:4px 16px;min-height:44px;max-width:100%;cursor:pointer}.chip:hover{background:var(--gl2)}
 .chip svg{width:16px;height:16px;fill:none;stroke:var(--acc);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.chip .flag svg{width:100%;height:100%}
-.seg{display:flex;background:#ffffff12;border:1px solid #ffffff12;border-radius:22px;padding:4px;gap:2px}.seg button{border:0;background:none;color:var(--mut);padding:4px 14px;min-height:34px;border-radius:17px;cursor:pointer;white-space:nowrap}
-.seg button.on{background:linear-gradient(90deg,#7a5ce6,#b056a8);color:#fff}
-.tabs{display:flex;background:#ffffff0a;border:1px solid #ffffff10;border-radius:12px;padding:4px;margin-bottom:12px;flex-shrink:0}.tabs button{flex:1;border:0;background:none;color:var(--mut);min-height:34px;padding:4px 6px;border-radius:9px;cursor:pointer}.tabs button.on{background:#ffffff1a;color:var(--fg)}
-.card{background:var(--card);border:1px solid #ffffff0d;border-radius:14px;padding:16px 18px;margin-bottom:10px}.card h3{margin:0 0 4px;font-size:15px;font-weight:600}.m{color:var(--mut);font-size:13px;margin:4px 0 0}
-.seg3{display:flex;flex-wrap:wrap;background:#ffffff0a;border:1px solid #ffffff10;border-radius:11px;padding:4px;margin:10px 0 6px}.seg3 button{flex:1 1 auto;min-width:0;border:0;background:none;color:var(--mut);min-height:34px;border-radius:8px;cursor:pointer;padding:4px 8px;font-size:13.5px;white-space:nowrap}.seg3 button.on{background:#ffffff1f;color:var(--fg)}
-textarea,input[type=search],input[type=text]{width:100%;background:#ffffff0a;border:1px solid #ffffff22;border-radius:11px;color:var(--fg);padding:10px 12px;font:inherit;outline:none;-webkit-appearance:none}textarea:focus,input:focus{border-color:#a796ff99}
+.seg{display:flex;background:var(--pill);border:1px solid var(--pline);border-radius:22px;padding:4px;gap:2px}.seg button{border:0;background:none;color:var(--mut);padding:4px 14px;min-height:34px;border-radius:17px;cursor:pointer;white-space:nowrap}
+.seg button.on{background:var(--grad2);color:#fff}
+.tabs{display:flex;background:var(--pill);border:1px solid var(--pline);border-radius:12px;padding:4px;margin-bottom:12px;flex-shrink:0}.tabs button{flex:1;border:0;background:none;color:var(--mut);min-height:34px;padding:4px 6px;border-radius:9px;cursor:pointer}.tabs button.on{background:rgba(var(--ov),0.102);color:var(--fg)}
+.card{background:var(--gl);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:10px}.card h3{margin:0 0 4px;font-size:15px;font-weight:600}.m{color:var(--mut);font-size:13px;margin:4px 0 0}
+.seg3{display:flex;flex-wrap:wrap;background:var(--pill);border:1px solid var(--pline);border-radius:11px;padding:4px;margin:10px 0 6px}.seg3 button{flex:1 1 auto;min-width:0;border:0;background:none;color:var(--mut);min-height:34px;border-radius:8px;cursor:pointer;padding:4px 8px;font-size:13.5px;white-space:nowrap}.seg3 button.on{background:rgba(var(--ov),0.122);color:var(--fg)}
+textarea,input[type=search],input[type=text]{width:100%;background:var(--well);border:1px solid var(--edge);border-radius:11px;color:var(--fg);padding:10px 12px;font:inherit;outline:none;-webkit-appearance:none}textarea:focus,input:focus{border-color:var(--selb)}
 textarea{min-height:150px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:13px}
 .row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}.card .row:first-child{border-top:0;padding-top:2px}.row>div{flex:1;min-width:0}.row small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}
-.tg{width:44px;height:24px;border-radius:12px;background:#ffffff26;position:relative;cursor:pointer;flex-shrink:0;border:0;transition:.2s}.tg:after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}
-.tg.on{background:linear-gradient(90deg,#7a5ce6,#b056a8)}.tg.on:after{left:23px}
-.app-i{width:36px;height:36px;border-radius:9px;flex-shrink:0;background:#ffffff14;display:block}
-.subc .bar{height:4px;border-radius:2px;background:#ffffff26;margin-top:8px;overflow:hidden}.subc .bar i{display:block;height:100%;background:var(--grad)}
+.tg{width:44px;height:24px;border-radius:12px;background:var(--edge);position:relative;cursor:pointer;flex-shrink:0;border:0;transition:.2s}.tg:after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}
+.tg.on{background:var(--grad2)}.tg.on:after{left:23px}
+.app-i{width:36px;height:36px;border-radius:9px;flex-shrink:0;background:rgba(var(--ov),0.078);display:block}
+.subc .bar{height:4px;border-radius:2px;background:rgba(var(--ov),0.149);margin-top:8px;overflow:hidden}.subc .bar i{display:block;height:100%;background:var(--grad)}
 .acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
-pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consolas,monospace;color:#cfc9dc;margin:0}
-.sheet{position:fixed;left:0;top:0;right:0;bottom:0;background:#0009;display:none;align-items:flex-end;justify-content:center;z-index:5;padding-bottom:var(--sb,0px)}.sheet.open{display:flex}
-.pane{overscroll-behavior:contain;background:#1e1c24;border:1px solid #ffffff18;width:100%;max-width:640px;border-radius:18px 18px 0 0;padding:18px;max-height:88%;max-height:calc(100dvh - 24px);overflow:auto}
+pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--fg);margin:0}
+.sheet{position:fixed;left:0;top:0;right:0;bottom:0;background:var(--shd);display:none;align-items:flex-end;justify-content:center;z-index:5;padding-bottom:var(--sb,0px)}.sheet.open{display:flex}
+.pane{overscroll-behavior:contain;background:var(--pop);border:1px solid var(--pline);width:100%;max-width:640px;border-radius:18px 18px 0 0;padding:18px;max-height:88%;max-height:calc(100dvh - 24px);overflow:auto}
 .pane h2{font-size:17px;margin:0 0 8px}
-.menu{position:fixed;z-index:6;background:#1e1c26fa;border:1px solid #ffffff24;border-radius:12px;padding:5px;min-width:230px;max-width:calc(100vw - 16px);max-height:calc(100% - 16px);overflow:auto;display:none;box-shadow:0 12px 40px #0008}.menu.open{display:block}
-.menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:8px;cursor:pointer}.menu button:hover{background:#ffffff14}.menu button small{display:block;color:var(--mut);font-size:12px}.menu button.on{color:var(--acc)}
-.toast{position:fixed;left:50%;bottom:calc(76px + var(--sb,0px));transform:translateX(-50%) translateY(10px);background:#2a2733f7;border:1px solid #ffffff26;border-radius:12px;padding:10px 16px;opacity:0;transition:.2s;max-width:92%;text-align:center;pointer-events:none;z-index:9}
-.toast.show{opacity:1;transform:translateX(-50%)}.toast.bad{border-color:#ef5b5b88}
+.menu{position:fixed;z-index:6;background:var(--pop);border:1px solid var(--pline);border-radius:12px;padding:5px;min-width:230px;max-width:calc(100vw - 16px);max-height:calc(100% - 16px);overflow:auto;display:none;box-shadow:0 12px 40px var(--shd)}.menu.open{display:block}
+.menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:8px;cursor:pointer}.menu button:hover{background:rgba(var(--ov),0.078)}.menu button small{display:block;color:var(--mut);font-size:12px}.menu button.on{color:var(--acc)}
+.toast{position:fixed;left:50%;bottom:calc(76px + var(--sb,0px));transform:translateX(-50%) translateY(10px);background:var(--pop);border:1px solid var(--pline);box-shadow:0 8px 28px var(--shd);border-radius:12px;padding:10px 16px;opacity:0;transition:.2s;max-width:92%;text-align:center;pointer-events:none;z-index:9}
+.toast.show{opacity:1;transform:translateX(-50%)}.toast.bad{border-color:var(--bad)}
 .cnt{color:var(--mut);font-size:12.5px;flex:1}
 @media (max-width:420px){.app{padding-left:12px;padding-right:12px}.chip{padding:4px 13px}.seg button{padding:4px 11px}.srv{padding:10px 14px;gap:14px}.sp{gap:4px 12px}}
 /* 21.12 (владелец: «на телефоне масштаб другой и кнопки неудобные, маленькие»): палец — цель не меньше 48 px, текст 16 px, длинное переносится, а не обрезается */
@@ -101,19 +110,19 @@ body{font-size:16px}
 /* 21.12: WebView старше 84 (телефоны без Google Play) не знает gap у flex — те же промежутки отступами */
 .nogap header>*+*,.nogap .srv>*+*,.nogap .row>*+*,.nogap .banner>*+*{margin-left:12px}.nogap .bottom>*+*{margin-left:8px}.nogap .cabh>*+*{margin-left:12px}.nogap header .ib+.ib{margin-left:4px}.nogap .acts>*{margin:0 8px 8px 0}.nogap .sp>span{margin:0 8px}.nogap .chip>.flag,.nogap .chip>svg,.nogap .x2 .flag{margin-right:8px}
 /* 22.12, 1.2.0: профили маршрутов, редактор, журнал; нажимаемое — от 48 px, длинное переносится */
-.pf{display:flex;align-items:center;gap:14px;background:var(--card);border:1.5px solid transparent;border-radius:12px;padding:10px 16px;margin-bottom:8px;min-height:56px;cursor:pointer}.pf:hover{background:var(--card2)}.pf.sel{border-color:var(--selb);background:var(--sel)}
+.pf{display:flex;align-items:center;gap:14px;background:var(--gl);border:1.5px solid transparent;border-radius:12px;padding:10px 16px;margin-bottom:8px;min-height:56px;cursor:pointer}.pf:hover{background:var(--gl2)}.pf.sel{border-color:var(--selb);background:linear-gradient(var(--tint),var(--tint)),var(--gl)}
 .pf>div{flex:1;min-width:0}.pf b{display:block;font-weight:600;overflow-wrap:anywhere}.pf small{display:block;color:var(--mut);font-size:13px;overflow-wrap:anywhere}
-.rd{width:22px;height:22px;border-radius:50%;border:2px solid #ffffff44;flex-shrink:0;position:relative}.pf.sel .rd{border-color:var(--selb)}.pf.sel .rd:after{content:"";position:absolute;left:4px;top:4px;right:4px;bottom:4px;border-radius:50%;background:var(--grad)}
+.rd{width:22px;height:22px;border-radius:50%;border:2px solid var(--edge);flex-shrink:0;position:relative}.pf.sel .rd{border-color:var(--selb)}.pf.sel .rd:after{content:"";position:absolute;left:4px;top:4px;right:4px;bottom:4px;border-radius:50%;background:var(--grad)}
 .adv-h{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;background:none;border:0;padding:0;cursor:pointer;font-weight:600;font-size:15px;text-align:left}.adv-h i{font-style:normal;color:var(--acc);font-size:20px;transition:transform .2s}.adv-h.open i{transform:rotate(90deg)}
 .sh{margin:18px 0 2px;font-size:14px;font-weight:600;color:var(--acc)}
 .fl{display:block;margin:8px 0 0;color:var(--mut);font-size:13px}.fl>input,.fl>textarea{display:block;margin-top:4px;color:var(--fg)}.ed textarea{min-height:84px}
 .orow{display:flex;align-items:center;gap:6px;min-height:48px;border-top:1px solid var(--line)}.orow>span{flex:1;min-width:0;overflow-wrap:anywhere}
-.sumv{margin:10px 0 0;padding:10px 12px;border-radius:11px;background:#ffffff0a;font-size:13px;overflow-wrap:anywhere}.sumv p{margin:0 0 6px}.sumv p:last-child{margin:0}
+.sumv{margin:10px 0 0;padding:10px 12px;border-radius:11px;background:var(--well);font-size:13px;overflow-wrap:anywhere}.sumv p{margin:0 0 6px}.sumv p:last-child{margin:0}
 .dng{color:var(--bad)}.ib:disabled{opacity:.3;cursor:default}
 .lr{padding:8px 0;border-top:1px solid var(--line)}.lr:first-child{border-top:0}.lh{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12px;color:var(--mut)}
-.lm{font:12.5px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:#cfc9dc}
-.lv-e{color:var(--bad)}.lv-w{color:var(--warn)}.lv-i{color:var(--acc)}.lv-d{color:var(--mut)}
-.card{min-width:0}.btn.on{background:#ffffff26;border-color:#a796ff66}
+.lm{font:12.5px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:var(--fg)}
+.lv-e{color:var(--bad)}.lv-w{color:var(--warnt)}.lv-i{color:var(--acc)}.lv-d{color:var(--mut)}
+.card{min-width:0}.btn.on{background:rgba(var(--ov),0.149);border-color:var(--selb)}
 #pRoutes .btn,#pRoutes .pri,#stLog .btn,#stLog .pri,#pRoutes .seg3 button,#stLog .seg3 button,#pRoutes input[type=text],#pRoutes input[type=search],#stLog input[type=search]{min-height:48px}
 .tabs button{min-height:48px}#pRoutes .ib{width:48px;height:48px}#stLog .row{min-height:56px;cursor:pointer}
 .nogap .pf>*+*{margin-left:14px}.nogap .orow>*+*{margin-left:6px}
@@ -136,10 +145,10 @@ if (typeof document === 'undefined') onmessage = first => {
   const sh = (t, s) => { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); return o; }, p = g.createProgram();
   g.attachShader(p, sh(g.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
   g.attachShader(p, sh(g.FRAGMENT_SHADER, `precision highp float;
-uniform vec2 r;uniform float y;uniform vec4 b[6];uniform vec4 k[6];
+uniform vec2 r;uniform float y;uniform vec3 q;uniform vec4 b[6];uniform vec4 k[6];
 float h(vec2 q){vec3 v=fract(vec3(q.xyx)*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
 void main(){
-  float m=max(r.x,r.y);vec2 u=vec2(gl_FragCoord.x/r.x,(r.y-gl_FragCoord.y)/m+y);vec3 o=vec3(31.,30.,35.);
+  float m=max(r.x,r.y);vec2 u=vec2(gl_FragCoord.x/r.x,(r.y-gl_FragCoord.y)/m+y);vec3 o=q;
   for(int i=0;i<6;i++){vec2 d=u-b[i].xy;d.x*=r.x/m;d.y=mod(d.y+1.,2.)-1.;d/=b[i].z;o+=(k[i].rgb-o)*k[i].a*exp(-dot(d,d));}
   vec2 f=gl_FragCoord.xy;
   o+=vec3(h(f)+h(f+71.),h(f+17.)+h(f+89.),h(f+37.)+h(f+113.))-1.;
@@ -152,7 +161,10 @@ void main(){
   // поле высотой 2 (в наибольших сторонах экрана), дальше повтор. Пятно: центр x, y сверху вниз; размах x, y; период x, y в секундах; размер; цвет и сила
   const B = [[.25, .05, .16, .08, 173, 131, .46, 102, 86, 238, .3], [.85, .38, .14, .09, 149, 197, .42, 166, 80, 166, .27], [.2, .72, .16, .08, 211, 163, .42, 184, 85, 122, .22],
     [.8, 1.06, .16, .09, 139, 181, .46, 91, 75, 234, .3], [.25, 1.4, .15, .08, 227, 157, .42, 150, 82, 205, .27], [.8, 1.7, .14, .08, 191, 143, .4, 184, 80, 140, .2]];
-  g.uniform4fv(U('k'), B.flatMap(q => q.slice(7)));
+  // тема сайта (T-64): светлая — почти белая основа, тёмная — то же самое на тёмно-фиолетовой. У приложений темы нет — основа серая
+  let base; const T = { light: [[244, 242, 250], .85, .3], dark: [[16, 14, 26], .6, 0] };
+  const theme = t => { const [q, s, up] = T[t] || [[31, 30, 35], 1, 0]; base = q; g.uniform3fv(U('q'), q); g.uniform4fv(U('k'), B.flatMap(b => [...b.slice(7, 10).map(v => v + (255 - v) * up), b[10] * s])); };
+  theme(first.data.l);
   const pos = new Float32Array(24), raf = self.requestAnimationFrame ? f => requestAnimationFrame(f) : f => setTimeout(() => f(performance.now()), 16);
   let { w, h, d, y, on } = first.data, to = y, last = -99, most = w < 860 ? 1 : 1.5, wait = false;
   const draw = () => {
@@ -168,17 +180,17 @@ void main(){
     next();
   };
   const next = () => { if (!wait && !still) { wait = true; raf(tick); } };
-  onmessage = e => { const m = e.data; if (m.w) { ({ w, h, d } = m); size(); } if ('y' in m) to = m.y; if ('on' in m) { on = m.on; next(); } };
+  onmessage = e => { const m = e.data; if (m.w) { ({ w, h, d } = m); size(); } if ('l' in m) { theme(m.l); draw(); } if ('y' in m) to = m.y; if ('on' in m) { on = m.on; next(); } };
   // замер кадра: дольше 12 мс — точек вчетверо меньше; всё равно долго — остаётся запасной фон
   const o = new Uint8Array(4), cost = () => { const go = () => { draw(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, o); }; go(); const n = performance.now(); go(); return performance.now() - n; };
   size();
   if (cost() > 12) { most = .5; size(); if (cost() > 12) return postMessage(0); }
-  // показываем после восьми кадров подряд, если в холсте настоящие точки (основа не темнее 25): у слабой графики первые кадры бывают чёрными или тянутся секундами
+  // показываем после восьми кадров подряд, если в холсте настоящие точки (не темнее основы): у слабой графики первые кадры бывают чёрными или тянутся секундами
   let k = 0, t0 = performance.now();
   const warm = () => {
     draw(); if (++k < 8) return raf(warm);
     g.readPixels(c.width >> 1, c.height >> 1, 1, 1, g.RGBA, g.UNSIGNED_BYTE, o);
-    if (o[0] < 25 || o[2] < 25 || performance.now() - t0 > 1500) return postMessage(0);
+    if (o[0] < base[0] - 6 || o[2] < base[2] - 6 || performance.now() - t0 > 1500) return postMessage(0);
     postMessage(1); next();
   };
   raf(warm);
@@ -187,16 +199,17 @@ else (() => {
   const c = document.createElement('canvas'), me = document.currentScript;
   if (!c.transferControlToOffscreen || !self.Worker || !self.ResizeObserver || !me) return;
   c.className = 'glow'; c.setAttribute('aria-hidden', 'true'); document.documentElement.append(c);
-  let w; const off = () => { w && w.terminate(); c.remove(); }, box = () => ({ w: c.clientWidth, h: c.clientHeight, d: devicePixelRatio });
+  let w; const off = () => { w && w.terminate(); c.remove(); }, box = () => ({ w: c.clientWidth, h: c.clientHeight, d: devicePixelRatio }), l = () => document.documentElement.dataset.theme;
   try {
     w = new Worker(me.src || URL.createObjectURL(new Blob([me.textContent], { type: 'text/javascript' }))); const o = c.transferControlToOffscreen();
-    w.postMessage({ c: o, ...box(), y: scrollY, on: !document.hidden, still: matchMedia('(prefers-reduced-motion:reduce)').matches }, [o]);
+    w.postMessage({ c: o, ...box(), l: l(), y: scrollY, on: !document.hidden, still: matchMedia('(prefers-reduced-motion:reduce)').matches }, [o]);
   } catch { return off(); }
   const slow = setTimeout(off, 6000);
   w.onerror = off;
   w.onmessage = e => {
     clearTimeout(slow); if (!e.data) return off();
     c.classList.add('on');
+    w.postMessage({ l: l() }); addEventListener('theme', () => w.postMessage({ l: l() }));
     let was = c.clientWidth + 'x' + c.clientHeight;
     new ResizeObserver(() => { const n = c.clientWidth + 'x' + c.clientHeight; if (n !== was) { was = n; w.postMessage(box()); } }).observe(c);
     // в приложениях (ui.html, data-in) прокручивается не страница, а список внутри неё
@@ -258,6 +271,7 @@ else (() => {
   <div class="scroll" id="stMain">
    <div class="card">
     <div class="row"><div>Подключаться при запуске<small>Сразу включить последний выбранный сервер</small></div><button class="tg" id="tgAuto" aria-label="Подключаться при запуске"></button></div>
+    <div class="row" style="display:block"><div>Тема</div><div class="seg3" id="segTheme" role="radiogroup" aria-label="Тема"><button data-v="">Как в системе</button><button data-v="light">Светлая</button><button data-v="dark">Тёмная</button></div></div>
     <div class="row"><div>Обновляться автоматически<small id="updHint">Новая версия скачивается с GitHub и проверяется. Перед установкой программа спросит</small></div><button class="tg" id="tgUpd" aria-label="Обновляться автоматически"></button></div>
     <div class="row"><div>Проверить обновления<small id="updRes">Сразу спросить GitHub, есть ли новая версия</small></div><button class="btn" id="updNow">Проверить</button></div>
     <div class="row"><div>Отправлять ключ устройства<small>Нужен подпискам, которые ограничивают число устройств</small></div><button class="tg" id="tgHw" aria-label="Отправлять ключ устройства"></button></div>
@@ -353,12 +367,18 @@ function pingCls(v,x){return v==null?(pinging||S.pinged===false?"n":"b"):x&&x.re
 function pingTxt(x){return x.ping==null&&(pinging||S.pinged===false)?"…":x.ping==null?"нет связи":x.ping+" мс"}
 // ---------- шапка и страницы ----------
 const TITLES={pAll:"Все серверы",pRoutes:"Маршруты",pSet:"Настройки"};
-const IC={gear:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+const IC={sun:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v1.8M12 19.2V21M3 12h1.8M19.2 12H21M5.6 5.6l1.3 1.3M17.1 17.1l1.3 1.3M18.4 5.6l-1.3 1.3M6.9 17.1l-1.3 1.3"/></svg>',moon:'<svg viewBox="0 0 24 24"><path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z"/></svg>',
+ gear:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
  route:'<svg viewBox="0 0 24 24"><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="5" r="2.2"/><path d="M8.2 19H17a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h8.8"/></svg>',
  user:'<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.7"/><path d="M4.8 20.2a7.2 7.2 0 0 1 14.4 0"/></svg>',
  back:'<svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>'};
-function head(){const h=$("hd");if(page=="pMain")h.innerHTML=logo()+'<h1>Niiiiii Connect</h1>'+cabA("ib")+'<button class="ib" title="Маршруты" onclick="go(\'pRoutes\')">'+IC.route+'</button><button class="ib" title="Настройки" onclick="go(\'pSet\')">'+IC.gear+"</button>";
- else h.innerHTML='<button class="ib" title="Назад" onclick="back()">'+IC.back+"</button><h1>"+TITLES[page]+"</h1>"+(page!="pSet"?'<button class="ib" title="Настройки" onclick="go(\'pSet\')">'+IC.gear+"</button>":"")}
+// тема: в шапке, где есть место; на узком телефоне — в настройках
+async function setTheme(v){Theme.pick(v);if(S)S.set.theme=v;head();drawSet();await api("set",{theme:v})}
+function flip(){const t=document.documentElement.dataset.theme=="light"?"dark":"light";setTheme(t==Theme.sys()?"":t)}
+function thm(){const l=document.documentElement.dataset.theme=="light",t=l?"Тёмная тема":"Светлая тема";return '<button class="ib thm" title="'+t+'" aria-label="'+t+'" onclick="flip()">'+(l?IC.moon:IC.sun)+"</button>"}
+addEventListener("theme",()=>{if(S)head()});
+function head(){const h=$("hd");if(page=="pMain")h.innerHTML=logo()+'<h1>Niiiiii Connect</h1>'+thm()+cabA("ib")+'<button class="ib" title="Маршруты" onclick="go(\'pRoutes\')">'+IC.route+'</button><button class="ib" title="Настройки" onclick="go(\'pSet\')">'+IC.gear+"</button>";
+ else h.innerHTML='<button class="ib" title="Назад" onclick="back()">'+IC.back+"</button><h1>"+TITLES[page]+"</h1>"+(page!="pSet"?'<button class="ib" title="Настройки" onclick="go(\'pSet\')">'+IC.gear+"</button>":thm())}
 // 1.3.4: кабинет поставщика (profile-web-page-url) с главного экрана: Telegram без сервера может не открыться, а сайт поставщика идёт напрямую
 function cabUrl(own){const ok=s=>s&&/^https:\/\//.test(s.web||""),c=cur(),L=S.subs||[],a=c&&L.find(s=>s.id==c.sub);return ok(a)?a.web:own?"":(L.find(ok)||{}).web||""}
 function cabA(cls,own,txt){const u=S?cabUrl(own):"";return u?'<a class="'+cls+'" title="Кабинет" aria-label="Кабинет" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+IC.user+(txt||"")+"</a>":""}
@@ -486,7 +506,7 @@ function chart(){const c=$("chart"),w=c.clientWidth||300,h=34,n=HD.length;if(n<2
  const max=Math.max(Math.max.apply(null,HD),Math.max.apply(null,HU),16384)*1.15,X=i=>(w*i/(n-1)).toFixed(1),Y=v=>(h-1-(h-3)*v/max).toFixed(1);
  const pd=HD.map((v,i)=>(i?"L":"M")+X(i)+" "+Y(v)).join(" "),pu=HU.map((v,i)=>(i?"L":"M")+X(i)+" "+Y(v)).join(" ");
  c.setAttribute("viewBox","0 0 "+w+" "+h);
- c.innerHTML='<path d="'+pd+" L"+w+" "+h+" L0 "+h+' Z" fill="url(#cf)"/><path d="'+pd+'" fill="none" stroke="url(#cl)" stroke-width="1.6"/><path d="'+pu+'" fill="none" stroke="#9f99b0" stroke-width="1" opacity=".55"/><path d="M0 '+(h-.5)+" H"+w+'" stroke="#ffffff1a"/>'}
+ c.innerHTML='<path d="'+pd+" L"+w+" "+h+" L0 "+h+' Z" fill="url(#cf)"/><path d="'+pd+'" fill="none" stroke="url(#cl)" stroke-width="1.6"/><path d="'+pu+'" fill="none" style="stroke:var(--mut)" stroke-width="1" opacity=".55"/><path d="M0 '+(h-.5)+" H"+w+'" style="stroke:var(--line)"/>'}
 // ---------- все серверы ----------
 function drawAll(){if(!S)return;const q=$("q").value.trim().toLowerCase(),sel=cur();
  const L=lines().filter(x=>!q||(x.name+" "+x.hint+" "+x.group+" "+country(x.code)).toLowerCase().includes(q)),A=$("all");
@@ -590,7 +610,7 @@ function drawApps(){if(!APPS)return;drawKnown();const q=$("aq").value.trim().toL
  $("apps").innerHTML=L.map(a=>'<div class="row">'+appIco(a)+"<div>"+esc(a.name)+"<small>"+(on.has(a.pkg)?"Напрямую":"Через сервер")+'</small></div><button class="tg'+(on.has(a.pkg)?" on":"")+'" data-p="'+esc(a.pkg)+'" aria-label="Напрямую"></button></div>').join("")||'<p class="m">Ничего не найдено.</p>';
  $("apps").querySelectorAll(".tg").forEach(b=>b.onclick=async()=>{const s=new Set(S.set.apps||[]);if(s.has(b.dataset.p))s.delete(b.dataset.p);else s.add(b.dataset.p);const on=S.on;busy=on;draw();await api("set",{apps:Array.from(s)});busy=false;draw();drawApps()})}
 // ---------- настройки ----------
-function drawSet(){if(!S)return;$("tgAuto").classList.toggle("on",!!S.set.auto);$("tgUpd").classList.toggle("on",S.set.autoupd!==false);$("tgHw").classList.toggle("on",!!S.set.hwid);
+function drawSet(){if(!S)return;$("segTheme").querySelectorAll("button").forEach(b=>{b.classList.toggle("on",b.dataset.v==Theme.own());b.onclick=()=>setTheme(b.dataset.v)});$("tgAuto").classList.toggle("on",!!S.set.auto);$("tgUpd").classList.toggle("on",S.set.autoupd!==false);$("tgHw").classList.toggle("on",!!S.set.hwid);
  $("rowPorts").style.display=AND()?"none":"";$("ports").textContent="SOCKS5 127.0.0.1:"+S.set.socks+" · HTTP 127.0.0.1:"+S.set.http;
  $("how").textContent=AND()?"Программа включает подключение Android: трафик телефона идёт через ядро Xray, а оно по правилам отправляет сайты через сервер или напрямую. Отмеченные в «Маршруты» → «Программы напрямую» идут мимо сервера.":
   "«Прокси» включает прокси системы: браузеры и программы, которые берут эти настройки, идут через сервер. «TUN» заворачивает весь трафик компьютера, для него нужен пароль администратора. При выходе прежние настройки возвращаются.";
@@ -633,7 +653,7 @@ async function add(){const t=$("addText").value.trim();if(!t){toast("Встав�
  if(!j.err){closeAll();$("addText").value="";toast("Добавлено")}draw()}
 async function upd(){toast("Обновляю подписки…");const j=await api("update");if(!j.err)toast("Подписки обновлены");draw()}
 async function rm(id,q){if(await ask(q||"Удалить подписку и её серверы?","Удалить")){await api("remove",{id});draw()}}
-async function quit(){if(await ask("Отключиться и выйти?","Выйти")){await api("quit");document.body.innerHTML='<p style="margin:40px;color:#9f99b0">Niiiiii Connect закрыта. Окно можно закрыть.</p>'}}
+async function quit(){if(await ask("Отключиться и выйти?","Выйти")){await api("quit");document.body.innerHTML='<p style="margin:40px;color:var(--mut)">Niiiiii Connect закрыта. Окно можно закрыть.</p>'}}
 head();
 $("pwv").innerHTML=men();$("boot").innerHTML=logo().replace('class="logo"','class="wv"');
 if(window.NC)$("boot").hidden=true;      // на Android «Волну» показывает само приложение, ещё до страницы

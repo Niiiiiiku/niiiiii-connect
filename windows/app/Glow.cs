@@ -19,7 +19,7 @@ namespace NiiiiiiGame
         const int Cell = 16, Max = 400000;
         static readonly int[] Noise = MakeNoise();
         readonly Window win; readonly Image img; readonly FrameworkElement box; readonly DispatcherTimer timer;
-        WriteableBitmap bmp; int[] px; double y, to; bool gliding; DateTime last = DateTime.MinValue;
+        WriteableBitmap bmp; int[] px; double y, to, power = .6, up; bool gliding; DateTime last = DateTime.MinValue;
 
         static int[] MakeNoise()
         {
@@ -41,6 +41,9 @@ namespace NiiiiiiGame
             }));
         }
 
+        // 27.12 (T-65): сила и осветление пятен по темам — как T в portal/glow.js; фон под пятнами рисует окно
+        public void Theme(bool light) { power = light ? .85 : .6; up = light ? .3 : 0; Draw(); }
+
         static bool Moves { get { return SystemParameters.ClientAreaAnimation; } }
         void Turn() { timer.IsEnabled = Moves && win.IsActive && win.IsVisible && win.WindowState != WindowState.Minimized; }
 
@@ -58,36 +61,40 @@ namespace NiiiiiiGame
             if (w < 8 || h < 8) return;
             double k = Math.Min(1, Math.Sqrt(Max / (w * h))); int pw = (int)(w * k), ph = (int)(h * k);
             if (bmp != null && bmp.PixelWidth == pw && bmp.PixelHeight == ph) return;
-            bmp = new WriteableBitmap(pw, ph, 96, 96, PixelFormats.Bgr32, null); px = new int[pw * ph]; img.Source = bmp;
+            bmp = new WriteableBitmap(pw, ph, 96, 96, PixelFormats.Pbgra32, null); px = new int[pw * ph]; img.Source = bmp;
         }
 
+        static int Clip(int v, int max) { v >>= 16; return v < 0 ? 0 : v > max ? max : v; }
         void Draw()
         {
             if (bmp == null) return;
             last = DateTime.UtcNow; int w = bmp.PixelWidth, h = bmp.PixelHeight, gw = w / Cell + 2, gh = h / Cell + 2; double big = Math.Max(w, h), t = (last - new DateTime(1970, 1, 1)).TotalSeconds;
             double shift = y * .5 / Math.Max(box.ActualWidth, box.ActualHeight);
-            var g = new double[gw * gh * 3];
-            for (int i = 0; i < g.Length; i += 3) { g[i] = 31; g[i + 1] = 30; g[i + 2] = 35; }
+            var g = new double[gw * gh * 4];      // цвет, умноженный на плотность, и плотность: сквозь пятна виден фон окна
             for (int n = 0; n < B.Length; n++)
             {
                 var b = B[n]; double cx = b[0] + b[2] * Math.Sin(2 * Math.PI * (t % b[4] / b[4]) + n * 1.9), cy = b[1] + b[3] * Math.Cos(2 * Math.PI * (t % b[5] / b[5]) + n * 1.9);
-                var ex = new double[gw]; for (int i = 0; i < gw; i++) { double d = (i * Cell - cx * w) / big / b[6]; ex[i] = Math.Exp(-d * d) * b[10]; }
+                var ex = new double[gw]; for (int i = 0; i < gw; i++) { double d = (i * Cell - cx * w) / big / b[6]; ex[i] = Math.Exp(-d * d) * b[10] * power; }
+                double cr = b[7] + (255 - b[7]) * up, cg = b[8] + (255 - b[8]) * up, cb = b[9] + (255 - b[9]) * up;
                 for (int j = 0; j < gh; j++)
                 {
                     double d = (j * Cell / big + shift - cy + 1) % 2; if (d < 0) d += 2; d = (d - 1) / b[6]; double ey = Math.Exp(-d * d);
-                    for (int i = 0, o = j * gw * 3; i < gw; i++, o += 3) { double a = ex[i] * ey; g[o] += (b[7] - g[o]) * a; g[o + 1] += (b[8] - g[o + 1]) * a; g[o + 2] += (b[9] - g[o + 2]) * a; }
+                    for (int i = 0, o = j * gw * 4; i < gw; i++, o += 4) { double a = ex[i] * ey; g[o] += (cr - g[o]) * a; g[o + 1] += (cg - g[o + 1]) * a; g[o + 2] += (cb - g[o + 2]) * a; g[o + 3] += (255 - g[o + 3]) * a; }
                 }
             }
-            var row = new int[gw * 3];      // строка узлов, цвет × 65536
+            var row = new int[gw * 4];      // строка узлов, цвет × 65536
             for (int v = 0, p = 0; v < h; v++)
             {
-                int j = v / Cell, o = j * gw * 3, z = v * 7919 + (v * v & 1023) * 31; double f = (double)(v % Cell) / Cell;
-                for (int i = 0; i < row.Length; i++) row[i] = (int)((g[o + i] + (g[o + i + gw * 3] - g[o + i]) * f) * 65536);
-                for (int c = 0, q = 0; q < w; c += 3)
+                int j = v / Cell, o = j * gw * 4, z = v * 7919 + (v * v & 1023) * 31; double f = (double)(v % Cell) / Cell;
+                for (int i = 0; i < row.Length; i++) row[i] = (int)((g[o + i] + (g[o + i + gw * 4] - g[o + i]) * f) * 65536);
+                for (int c = 0, q = 0; q < w; c += 4)
                 {
-                    int r = row[c], gr = row[c + 1], bl = row[c + 2], dr = (row[c + 3] - r) / Cell, dg = (row[c + 4] - gr) / Cell, db = (row[c + 5] - bl) / Cell;
-                    for (int k = 0; k < Cell && q < w; k++, q++, r += dr, gr += dg, bl += db)
-                    { int e = z + q; px[p++] = (r + Noise[e & 65535] >> 16) << 16 | (gr + Noise[e + 21001 & 65535] >> 16) << 8 | bl + Noise[e + 43019 & 65535] >> 16; }
+                    int r = row[c], gr = row[c + 1], bl = row[c + 2], al = row[c + 3], dr = (row[c + 4] - r) / Cell, dg = (row[c + 5] - gr) / Cell, db = (row[c + 6] - bl) / Cell, da = (row[c + 7] - al) / Cell;
+                    for (int k = 0; k < Cell && q < w; k++, q++, r += dr, gr += dg, bl += db, al += da)
+                    {
+                        int e = z + q, a = Clip(al + Noise[e + 60013 & 65535], 255);
+                        px[p++] = a << 24 | Clip(r + Noise[e & 65535], a) << 16 | Clip(gr + Noise[e + 21001 & 65535], a) << 8 | Clip(bl + Noise[e + 43019 & 65535], a);
+                    }
                 }
             }
             bmp.WritePixels(new Int32Rect(0, 0, w, h), px, w * 4, 0);

@@ -1,5 +1,5 @@
-// NiiiiiiConnect.exe — Niiiiii Connect (до 11.12 — NiiiiiiGame.exe, «игровой режим»): клиент для любых подписок без TUN,
-// службы и драйвера: свой xray.exe (официальный 26.11.9) на 127.0.0.1 (10870 SOCKS5 с UDP, 10871 HTTP, 10872 API статистики; порты
+// NiiiiiiConnect.exe — Niiiiii Connect (до 11.12 — NiiiiiiGame.exe, «игровой режим»): клиент для любых подписок без своей
+// службы; режимы «Прокси» (по умолчанию) и «TUN» (wintun.dll, права администратора): свой xray.exe (официальный 26.11.9) на 127.0.0.1 (10870 SOCKS5 с UDP, 10871 HTTP, 10872 API статистики; порты
 // меняются в настройках) + системный прокси Windows + (по желанию) Discord через discord-voice-proxy. Подписки, ссылки серверов, списки
 // и сборка конфига — Core.cs (subs.json, servers.json, lists.json); конфиг запуска — run.json. Закрытие окна — выключение.
 // Состояние (PID xray, прежний прокси, ставили ли Discord) — state.json: после сбоя программа при запуске всё возвращает.
@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.3.5.0")]
+[assembly: AssemblyVersion("1.3.6.0")]
 
 namespace NiiiiiiGame
 {
@@ -69,8 +69,28 @@ namespace NiiiiiiGame
 
     static class Ui
     {
-        public static readonly Brush Mut = Br("#BDB7CB"), Fg = Br("#F2EFF8"), Good = Br("#34C77B"), Warn = Br("#F2B53A"),
-            Bad = Br("#EF5B5B"), Edge = Br("#4DFFFFFF"), Sur = Br("#12FFFFFF"), Ring = Br("#2EFFFFFF"), Acc = Br("#B5A8FF"), Icon = Br("#B9B3C8");
+        // 27.12 (T-65): две темы, цвета из portal/account.css: имя, тёмная, светлая. Карточки прозрачнее, чем на сайте: под окном акрил. Oxx — тонкий слой поверх фона, xx — плотность.
+        // ui.xaml берёт их через DynamicResource, код — кистями ниже: при смене темы у кистей меняется цвет, поэтому их не замораживаем
+        static readonly string[] Pal = {
+            "Base #100E1A #F4F2FA", "Wave #FFFFFF #6656EE", "Fg #EFEDF8 #1D1A27", "Mut #B0A9C9 #575068", "Hint #8F88A8 #6A6380", "Acc #BEB3FF #4C37C4", "Selb #8F7DFF #6656EE", "Good #34C77B #0B6035", "Warn #F2B53A #7A4A00", "Bad #FF9A9A #B0203A",
+            "Pop #FC1F1B33 #FCFFFFFF", "Shd #99000000 #4D3A2A66", "ShdC #000000 #8F86B8", "Gl #612D2750 #85FFFFFF", "Pill #592D2750 #66FFFFFF", "Well #590B0913 #80FFFFFF",
+            "Line #1FB9ADFF #1C34226E", "Edge #47B9ADFF #4D34226E", "Pline #29B9ADFF #2434226E", "Tint #2B8F7DFF #99DCD4FC", "Tline #598F7DFF #4D6656EE" };
+        const string Ov = "0A 0D 0F 12 14 1A 1C 1F 24 26 2E 4D 55 59 7A";
+        static readonly Dictionary<string, SolidColorBrush> K = new Dictionary<string, SolidColorBrush>();
+        public static bool Light;
+        static Ui() { foreach (var p in Colors2()) K[p[0]] = new SolidColorBrush(C(p[1])); Mut = Icon = K["Mut"]; Fg = K["Fg"]; Good = K["Good"]; Warn = K["Warn"]; Bad = K["Bad"]; Edge = K["O4D"]; Sur = K["Gl"]; Ring = K["O2E"]; Acc = K["Acc"]; }
+        static IEnumerable<string[]> Colors2() { return Pal.Select(x => x.Split(' ')).Concat(Ov.Split(' ').Select(x => new[] { "O" + x, "#" + x + "BEB0FF", "#" + x + "34226E" })); }
+        public static readonly Brush Mut, Fg, Good, Warn, Bad, Edge, Sur, Ring, Acc, Icon;
+        public static Brush Key(string k) { return K[k]; }
+        public static void Theme(ResourceDictionary r, bool light)
+        {
+            Light = light;
+            foreach (var p in Colors2()) { var c = C(p[light ? 2 : 1]); K[p[0]].Color = c; if (p[0] == "ShdC") r["c_ShdC"] = c; else { var b = new SolidColorBrush(c); b.Freeze(); r["c_" + p[0]] = b; } }
+        }
+        public static bool SysLight()
+        {
+            try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) return k != null && Convert.ToInt32(k.GetValue("AppsUseLightTheme", 0)) != 0; } catch { return false; }
+        }
         public static Brush Br(string s) { var b = (Brush)new BrushConverter().ConvertFromString(s); b.Freeze(); return b; }
         static Color C(string s) { return (Color)ColorConverter.ConvertFromString(s); }
 
@@ -222,13 +242,18 @@ namespace NiiiiiiGame
             mm.MaxPos.X = mi.Work.L - mi.Mon.L; mm.MaxPos.Y = mi.Work.T - mi.Mon.T; mm.MaxSize.X = mi.Work.R - mi.Work.L; mm.MaxSize.Y = mi.Work.B - mi.Work.T;
             Marshal.StructureToPtr(mm, lp, true); return IntPtr.Zero;
         }
+        // тема рамки и акрила (20), цвет кромки (34, порядок BGR)
+        public static void Tone(Window w)
+        {
+            var h = new WindowInteropHelper(w).Handle; if (h == IntPtr.Zero) return;
+            try { int v = Ui.Light ? 0 : 1; DwmSetWindowAttribute(h, 20, ref v, 4); if (Build() >= 22000) { v = Ui.Light ? 0x00E6D6DC : 0x0050303A; DwmSetWindowAttribute(h, 34, ref v, 4); } } catch { }
+        }
         public static void Apply(Window w, bool acrylic)
         {
             var h = new WindowInteropHelper(w).Handle; if (h == IntPtr.Zero) return; int b = Build();
             try
             {
-                int v = 1; DwmSetWindowAttribute(h, 20, ref v, 4);                         // тёмная рамка
-                if (b >= 22000) { v = 2; DwmSetWindowAttribute(h, 33, ref v, 4); v = 0x003A2E33; DwmSetWindowAttribute(h, 34, ref v, 4); }  // скругление, цвет кромки
+                int v; Tone(w); if (b >= 22000) { v = 2; DwmSetWindowAttribute(h, 33, ref v, 4); }      // скругление
                 if (acrylic)
                 {
                     SetWindowLong(h, -16, GetWindowLong(h, -16) & ~Clear);
@@ -488,6 +513,7 @@ namespace NiiiiiiGame
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("ui.xaml")) W = (Window)XamlReader.Load(s);
             // стили — в ресурсы приложения: так они действуют и во всплывающих меню, подсказках и меню значка у часов
             var rd = W.Resources; W.Resources = new ResourceDictionary(); app.Resources = rd;
+            LoadSettings(); int ta = Array.IndexOf(a, "--theme"); if (ta >= 0) S["theme"] = a[ta + 1];
             PowerBtn = F<Grid>("PowerBtn"); TitleBar = F<Grid>("TitleBar"); PowerGlow = F<Ellipse>("PowerGlow"); PowerBg = F<Ellipse>("PowerBg");
             PowerIcon = F<Path>("PowerIcon"); StatusText = F<TextBlock>("StatusText"); SubText = F<TextBlock>("SubText"); SpDown = F<TextBlock>("SpDown"); SpUp = F<TextBlock>("SpUp");
             SpTotal = F<TextBlock>("SpTotal"); ExitText = F<TextBlock>("ExitText"); ExitMs = F<TextBlock>("ExitMs"); IncyText = F<TextBlock>("IncyText"); IncyBanner = F<Border>("IncyBanner");
@@ -503,7 +529,7 @@ namespace NiiiiiiGame
             ListProxy = F<RadioButton>("ListProxy"); ListDirect = F<RadioButton>("ListDirect"); ListBlock = F<RadioButton>("ListBlock");
             PingBtn = F<Button>("PingBtn"); ReloadBtn = F<Button>("ReloadBtn"); Sheet = F<Grid>("Sheet"); SheetPanel = F<Border>("SheetPanel"); SheetTitle = F<TextBlock>("SheetTitle");
             SheetMove = F<TranslateTransform>("SheetMove");
-            PowerWave = F<Viewbox>("PowerWave"); PowerWave.Child = WaveMen = Ui.Bars(Brushes.White); PowerScale = F<ScaleTransform>("PowerScale");
+            PowerWave = F<Viewbox>("PowerWave"); PowerWave.Child = WaveMen = Ui.Bars(Ui.Key("Wave")); PowerScale = F<ScaleTransform>("PowerScale");
             ChipModeText = F<TextBlock>("ChipModeText");
             ExitFlag = F<Image>("ExitFlag"); ExitSub = F<DockPanel>("ExitSub"); ExitSubPre = F<TextBlock>("ExitSubPre"); ExitSubText = F<TextBlock>("ExitSubText");
             ChartFill = F<Path>("ChartFill"); ChartDown = F<Path>("ChartDown"); ChartUp = F<Path>("ChartUp"); Chart = F<Grid>("Chart"); OptTray = F<CheckBox>("OptTray");
@@ -512,8 +538,10 @@ namespace NiiiiiiGame
             // окно: рамка и фон под версию Windows; высота — не больше рабочей области (ноутбуки с масштабом 125–150 %)
             acrylic = (!shot || look) && Array.IndexOf(a, "--noglass") < 0 && Glass.Acrylic;
             Glass.Prepare(W, acrylic);
-            F<Border>("Root").Background = acrylic ? Ui.Br("#B8141219") : Ui.Br("#141219");
-            new Glow(W, F<Border>("Root"), F<Image>("GlowImg")); if (acrylic) F<Image>("GlowImg").Opacity = .86;
+            glow = new Glow(W, F<Border>("Root"), F<Image>("GlowImg")); Theme(true);
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged += (s, e) => { if (e.Category == Microsoft.Win32.UserPreferenceCategory.General || e.Category == Microsoft.Win32.UserPreferenceCategory.VisualStyle) W.Dispatcher.BeginInvoke((Action)(() => Theme(false))); };
+            F<Button>("ThmBtn").Click += (s, e) => PickTheme(Ui.Light == Ui.SysLight() ? (Ui.Light ? "dark" : "light") : "");
+            F<RadioButton>("ThmSys").Click += (s, e) => PickTheme(""); F<RadioButton>("ThmLight").Click += (s, e) => PickTheme("light"); F<RadioButton>("ThmDark").Click += (s, e) => PickTheme("dark");
             W.SourceInitialized += (s, e) => Glass.Apply(W, acrylic);
             // 11.12: после перезагрузки окно из автозапуска (спрятано в значок до первой отрисовки, видеокарта ещё не готова) показывалось пустым —
             // при каждом показе и разворачивании окно заново накладывает подложку и перерисовывается (сдвиг ширины на 1 пиксель пересоздаёт картинку)
@@ -613,7 +641,7 @@ namespace NiiiiiiGame
             };
             SearchBox.TextChanged += (s, e) => Filter();
 
-            LoadSettings(); RouteInit();
+            RouteInit();
             SeedApps(); dcWant = Flag("discord", true); ShowApps(null);
             dcWant = Flag("discord", true); OptEnvProxy.IsChecked = Flag("envProxy", false); OptTun.IsChecked = Flag("tun", false); OptGames.IsChecked = Flag("games", true); OptAuto.IsChecked = Flag("auto", false); OptStart.IsChecked = StartupOn();
             OptAuto.Click += (s, e) => { S["auto"] = OptAuto.IsChecked == true; SaveSettings(); };
@@ -1032,7 +1060,7 @@ namespace NiiiiiiGame
             var txt = string.Join(" · ", parts); if (txt != "") txt = char.ToUpper(txt[0]) + txt.Substring(1);
             F<TextBlock>("PlanText").Text = an != "" ? an : txt;   // 12.12: текст уведомления первым, тариф строкой ниже
             var ps = F<TextBlock>("PlanSub"); ps.Text = an != "" ? txt : ""; ps.Visibility = ps.Text != "" ? Visibility.Visible : Visibility.Collapsed;
-            b.Background = Ui.Br(lvl == 2 ? "#2EEF5B5B" : lvl == 1 ? "#24E8A33D" : "#12FFFFFF"); b.BorderBrush = Ui.Br(lvl == 2 ? "#66EF5B5B" : lvl == 1 ? "#66E8A33D" : "#24FFFFFF");
+            b.Background = lvl == 0 ? Ui.Key("Gl") : Ui.Br(lvl == 2 ? "#2EEF5B5B" : "#24E8A33D"); b.BorderBrush = lvl == 0 ? Ui.Key("Pline") : Ui.Br(lvl == 2 ? "#66EF5B5B" : "#66E8A33D");
             planUrl = Regex.IsMatch(x.Web ?? "", "^https://") ? x.Web : Regex.IsMatch(x.Support ?? "", "^https://") ? x.Support : null;
             var pb = F<Button>("PlanBtn"); pb.Content = act; pb.Visibility = planUrl != null ? Visibility.Visible : Visibility.Collapsed;
             b.Visibility = Visibility.Visible;
@@ -1843,6 +1871,17 @@ namespace NiiiiiiGame
         {
             var mi = new MenuItem { Header = text, Tag = icon }; mi.Click += (s, e) => act(); return mi;
         }
+        // 27.12 (T-65): тема — как в Windows, пока человек не выбрал другую; меняется сразу, окно не пересоздаётся
+        Glow glow;
+        void PickTheme(string t) { S["theme"] = t; SaveSettings(); Theme(false); }
+        void Theme(bool first)
+        {
+            string t = Str(S, "theme"); bool l = t == "light" || t != "dark" && Ui.SysLight();
+            F<RadioButton>(t == "light" ? "ThmLight" : t == "dark" ? "ThmDark" : "ThmSys").IsChecked = true;
+            if (!first && l == Ui.Light) return;
+            Ui.Theme(Application.Current.Resources, l); var b = F<Button>("ThmBtn"); b.Content = l ? "\uE708" : "\uE706"; b.ToolTip = l ? "Тёмная тема" : "Светлая тема";
+            F<Border>("Root").Background = acrylic ? Ui.Br(l ? "#B8F4F2FA" : "#B8100E1A") : Ui.Key("Base"); glow.Theme(l); if (!first) Glass.Tone(W);
+        }
         void Repaint(bool acrylic)
         {
             W.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
@@ -1873,7 +1912,7 @@ namespace NiiiiiiGame
         int snackN;
         async void Toast2(string text, bool bad = false)
         {
-            var b = F<Border>("Snack"); F<TextBlock>("SnackText").Text = text; F<TextBlock>("SnackText").Foreground = bad ? Ui.Br("#FFB4B4") : Ui.Fg;
+            var b = F<Border>("Snack"); F<TextBlock>("SnackText").Text = text; F<TextBlock>("SnackText").Foreground = bad ? Ui.Bad : Ui.Fg;
             int n = ++snackN; b.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)));
             await Task.Delay(bad ? 6000 : 3200); if (n != snackN) return;
             b.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(300)));
@@ -1964,7 +2003,7 @@ namespace NiiiiiiGame
             foreach (var x in new[] { new { B = F<Button>("SegProxy"), A = !Tun }, new { B = F<Button>("SegTun"), A = Tun } })
             {
                 x.B.Background = x.A ? (Brush)on1 : Brushes.Transparent;
-                x.B.Foreground = x.A ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x9F, 0x99, 0xB0));
+                x.B.Foreground = x.A ? Brushes.White : Ui.Mut;
             }
         }
         // 11.12: известные программы, найденные на ПК, попадают в список один раз (дальше список целиком в руках человека).
@@ -2691,7 +2730,7 @@ namespace NiiiiiiGame
         Border PfCard(string id, string name, string hint, bool sel)
         {
             var dot = new Grid { Width = 20, Height = 20, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
-            dot.Children.Add(new System.Windows.Shapes.Ellipse { Stroke = sel ? Ui.Acc : Ui.Br("#55FFFFFF"), StrokeThickness = 2 });
+            dot.Children.Add(new System.Windows.Shapes.Ellipse { Stroke = sel ? Ui.Acc : Ui.Key("O55"), StrokeThickness = 2 });
             if (sel) dot.Children.Add(new System.Windows.Shapes.Ellipse { Width = 10, Height = 10, Fill = Ui.Acc });
             var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             tx.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, FontSize = 13.5, TextWrapping = TextWrapping.Wrap });
@@ -2699,7 +2738,7 @@ namespace NiiiiiiGame
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition());
             Grid.SetColumn(tx, 1); g.Children.Add(dot); g.Children.Add(tx);
             var b = new Border { Child = g, MinHeight = 52, Padding = new Thickness(14, 9, 14, 10), CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 0, 8), Cursor = Cursors.Hand,
-                BorderThickness = new Thickness(1.5), BorderBrush = sel ? Ui.Br("#9D8CFF") : Ui.Br("#14FFFFFF"), Background = sel ? Ui.Br("#267B6CF6") : Ui.Br("#0DFFFFFF") };
+                BorderThickness = new Thickness(1.5), BorderBrush = sel ? Ui.Key("Selb") : Ui.Key("Line"), Background = sel ? Ui.Key("Tint") : Ui.Key("Gl") };
             b.MouseLeftButtonUp += (s, e) => PfPick(id);
             return b;
         }
@@ -2792,7 +2831,7 @@ namespace NiiiiiiGame
                 up.Click += (s, e) => { var t = edOrd[k]; edOrd[k] = edOrd[k - 1]; edOrd[k - 1] = t; DrawOrd(); };
                 dn.Click += (s, e) => { var t = edOrd[k]; edOrd[k] = edOrd[k + 1]; edOrd[k + 1] = t; DrawOrd(); };
                 g.Children.Add(up); g.Children.Add(dn);
-                host.Children.Add(new Border { BorderBrush = Ui.Br("#12FFFFFF"), BorderThickness = new Thickness(0, i == 0 ? 0 : 1, 0, 0), Child = g });
+                host.Children.Add(new Border { BorderBrush = Ui.Key("Line"), BorderThickness = new Thickness(0, i == 0 ? 0 : 1, 0, 0), Child = g });
             }
         }
         void GeoLineUpd()
@@ -3162,6 +3201,7 @@ namespace NiiiiiiGame
             if (Array.IndexOf(Args, "--max") >= 0) W.WindowState = WindowState.Maximized;
             int wn = Array.IndexOf(Args, "--w"); if (wn >= 0) { W.Width = int.Parse(Args[wn + 1]); W.UpdateLayout(); }       // 13.12: снимок при узком окне
             if (Array.IndexOf(Args, "--longexit") >= 0) { SetExit("Нидерланды · 1234 мс"); ExitSubPre.Text = "Остальное:"; ExitSubText.Text = " Россия"; ExitSub.Visibility = Visibility.Visible; }
+            if (Array.IndexOf(Args, "--retheme") >= 0) { await Task.Delay(300); PickTheme(Ui.Light ? "dark" : "light"); }     // T-65: смена темы на ходу
             SD.Rectangle? trayShot = null; var pt0 = SD.Point.Empty;
             if (Array.IndexOf(Args, "--tray") >= 0)
             {   // меню значка у часов, будто щёлкнули правой кнопкой у правого нижнего угла экрана
