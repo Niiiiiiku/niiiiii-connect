@@ -550,7 +550,7 @@ namespace NiiiiiiGame
                 rl.Insert(1, new D { { "type", "field" }, { "inboundTag", new List<object> { "tun-in" } }, { "port", "53" }, { "outboundTag", dnsOut } });
                 rt["rules"] = rl;
             }
-            c["api"] = new D { { "tag", "api" }, { "services", new List<object> { "StatsService" } } }; c["stats"] = new D();
+            c["api"] = new D { { "tag", "api" }, { "services", new List<object> { "StatsService", "HandlerService" } } }; c["stats"] = new D();
             c["policy"] = new D { { "system", new D { { "statsOutboundUplink", true }, { "statsOutboundDownlink", true } } } };
             c["log"] = new D { { "loglevel", o.Log }, { "error", o.LogFile }, { "access", string.IsNullOrEmpty(o.Access) ? "none" : o.Access } };
             return c;

@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.3.6.0")]
+[assembly: AssemblyVersion("1.3.7.0")]
 
 namespace NiiiiiiGame
 {
@@ -899,7 +899,7 @@ namespace NiiiiiiGame
             updating = false; ReloadBtn.IsEnabled = UpdAllBtn.IsEnabled = true;
             LoadLines(); ShowSubs(); ShowModeHint(); PingAll();
             var now = Selected() != null ? St.Srvs.FirstOrDefault(x => x.Key == Selected().Key) : null;
-            if (on && before != null && (now == null || now.Json + now.Link != before)) { Note("сервер в подписке изменился — переподключаю"); ApplySoon(); }
+            if (on && before != null && (now == null || now.Json + now.Link != before)) { Note("сервер в подписке изменился — переподключаю"); ApplyQuiet(); }
         }
         async Task ImportIncy(bool user)
         {
@@ -1521,8 +1521,10 @@ namespace NiiiiiiGame
                 var last = (t ?? "нет ответа").Trim().Split('\n').Last().Trim(); int k = last.IndexOf("> "); if (k > 0) last = last.Substring(k + 2);
                 throw new CfgError(last.Length > 240 ? last.Substring(last.Length - 240) : last);
             }
-            KillXray(); System.IO.File.Copy(tmp, P("run.json"), true); System.IO.File.Delete(tmp);
-            Rotate("xray.log"); Rotate("access.log");
+            bool pass = !o.Tun && o.Http == curHttp && o.Socks == curSocks && o.Api == apiPort && await Task.Run(() => PassPorts());
+            if (!pass) KillXray();
+            System.IO.File.Copy(tmp, P("run.json"), true); System.IO.File.Delete(tmp);
+            if (!pass) { Rotate("xray.log"); Rotate("access.log"); }      // при передаче журнал ещё открыт у прежнего ядра
             var psi = new ProcessStartInfo(P("xray.exe"), "run -config \"" + P("run.json") + "\"") { WorkingDirectory = Dir, UseShellExecute = false, CreateNoWindow = true };
             psi.EnvironmentVariables["XRAY_LOCATION_ASSET"] = geo;
             xr = Process.Start(psi); Boost(xr, ProcessPriorityClass.High);
@@ -1530,6 +1532,50 @@ namespace NiiiiiiGame
             bool ok = await Task.Run(() => { for (int i = 0; i < 40; i++) { if (xr.HasExited) return false; if (TcpPing(IPAddress.Loopback, hp, null) >= 0) return true; Thread.Sleep(200); } return false; });
             if (!ok) { KillXray(); throw new Exception("ядро не запустилось, подробности в журнале"); }
             curHttp = o.Http; curSocks = o.Socks; apiPort = o.Api; curTun = o.Tun;
+        }
+        // 28.12 (T-69): голос Discord без обрыва. Discord раз в минуту сам переходит на новый путь UDP, поэтому прежнее ядро отдаёт порты новому
+        // (api rmi) и доживает, пока голос не перейдёт, но не дольше KeepSec. Нет разговора, TUN, другие порты или ошибка — как раньше: сразу стоп
+        const int KeepSec = 75;
+        Process older; DateTime olderEnd; bool applyWait;
+        [DllImport("iphlpapi.dll")] static extern uint GetExtendedUdpTable(IntPtr t, ref int size, bool order, int af, int cls, uint res);
+        // путь голоса — порт UDP ядра на 127.0.0.1: SOCKS-вход открывает его только для Discord
+        static bool Voice(Process p)
+        {
+            IntPtr m = IntPtr.Zero;
+            try
+            {
+                if (p == null || p.HasExited) return false;
+                int pid = p.Id, size = 0; GetExtendedUdpTable(IntPtr.Zero, ref size, false, 2, 1, 0);
+                size += 4096; m = Marshal.AllocHGlobal(size);
+                if (GetExtendedUdpTable(m, ref size, false, 2, 1, 0) != 0) return false;
+                for (int i = 0, n = Marshal.ReadInt32(m); i < n; i++)      // строка: адрес, порт, PID
+                    if (Marshal.ReadInt32(m, 4 + i * 12) == 0x0100007F && Marshal.ReadInt32(m, 12 + i * 12) == pid) return true;
+            }
+            catch { }
+            finally { if (m != IntPtr.Zero) Marshal.FreeHGlobal(m); }
+            return false;
+        }
+        bool PassPorts()
+        {
+            var p = xr; if (curTun || !Voice(p)) return false;
+            Run(P("xray.exe"), "api rmi --server=127.0.0.1:" + apiPort + " socks-in http-in api-in", 3000);
+            for (int i = 0; ; i++)
+            {
+                if (p.HasExited) return false;
+                if (TcpPing(IPAddress.Loopback, curHttp, null) < 0 && TcpPing(IPAddress.Loopback, curSocks, null) < 0 && TcpPing(IPAddress.Loopback, apiPort, null) < 0) break;
+                if (i >= 5) return false; Thread.Sleep(100);
+            }
+            DropOlder(); older = p; olderEnd = DateTime.Now.AddSeconds(KeepSec); return true;
+        }
+        void DropOlder()
+        {
+            var p = older; older = null; if (p == null) return;
+            try { if (!p.HasExited) { p.Kill(); p.WaitForExit(3000); } } catch { }
+        }
+        // подписка сменилась сама, а в TUN два ядра не живут: подождать конца разговора
+        void ApplyQuiet()
+        {
+            if (on && curTun && !dead && Voice(xr)) { applyWait = true; Note("идёт разговор в Discord — применю после него"); } else ApplySoon();
         }
         async Task Restart()
         {
@@ -1562,7 +1608,7 @@ namespace NiiiiiiGame
         }
         void Shutdown() { if (on || System.IO.File.Exists(StateF)) ShutdownCore(); on = false; }
         // выключение без окна: Discord обратно, прокси Windows и переменные прокси как были, свой xray остановить
-        void ShutdownCore() { Undo(Dir, Int("http", 10871)); xr = null; }
+        void ShutdownCore() { Undo(Dir, Int("http", 10871)); xr = null; older = null; }
         static void Undo(string dir, int http)
         {
             var sf = System.IO.Path.Combine(dir, "state.json"); Dictionary<string, object> st = null;
@@ -1602,7 +1648,7 @@ namespace NiiiiiiGame
             {
                 try { if (string.Equals(p.MainModule.FileName, mine, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(3000); } } catch { }
             }
-            xr = null;
+            xr = null; older = null;
         }
 
         // ---------- проверка и скорость ----------
@@ -1695,6 +1741,8 @@ namespace NiiiiiiGame
             tick++; if (!shot) ShowCab();
             if (!shot) { var f = P("add-link.txt"); if (System.IO.File.Exists(f)) { string u = null; try { u = System.IO.File.ReadAllText(f).Trim(); System.IO.File.Delete(f); } catch { } if (u != null) DeepAdd(u); } }
             if (tick % 3 == 0 && !shot) Incy();
+            if (older != null && (DateTime.Now >= olderEnd || !Voice(older))) { bool late = DateTime.Now >= olderEnd; DropOlder(); Note(late ? "прежнее подключение закрыто" : "голос Discord перешёл на новое подключение"); }
+            if (applyWait && (!on || dead || tick % 5 == 0 && !Voice(xr))) { applyWait = false; ApplySoon(); }
             if (on && !busy)
             {
                 var t = DateTime.Now - since; var l = Selected();
@@ -2162,7 +2210,7 @@ namespace NiiiiiiGame
         void UpdAsk()
         {
             if (updSetup == null) return;
-            F<TextBlock>("UpdText").Text = "Вышла версия " + updVer + ". Установить сейчас? Программа перезапустится" + (on ? ", подключение восстановится сама." : ".");
+            F<TextBlock>("UpdText").Text = "Вышла версия " + updVer + ". Установить сейчас? Программа перезапустится" + (on ? ", подключение восстановится само." : ".") + (Voice(xr) ? " Разговор в Discord прервётся." : "");
             F<Border>("UpdBanner").Visibility = Visibility.Visible; F<Button>("UpdNowBtn").Content = "Установить";
             if (!W.IsVisible || W.WindowState == WindowState.Minimized) Toast("Вышла версия " + updVer, "Нажмите, чтобы открыть программу и установить");
         }
