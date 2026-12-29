@@ -226,6 +226,8 @@ else (() => {
  <section class="page on" id="pMain">
   <div id="plan" class="banner" hidden></div>
   <div id="updb" class="banner" hidden></div>
+  <div id="kill" class="banner w1" hidden></div>
+  <div id="diag" class="banner w1" hidden></div>
   <div class="hero">
    <div id="pw" class="power" onclick="toggle()" role="button" aria-label="Подключить">
     <svg class="wv" id="pwv" viewBox="0 0 128 128" aria-hidden="true"></svg>
@@ -275,6 +277,7 @@ else (() => {
     <div class="row"><div>Обновляться автоматически<small id="updHint">Новая версия скачивается с GitHub и проверяется. Перед установкой программа спросит</small></div><button class="tg" id="tgUpd" aria-label="Обновляться автоматически"></button></div>
     <div class="row"><div>Проверить обновления<small id="updRes">Сразу спросить GitHub, есть ли новая версия</small></div><button class="btn" id="updNow">Проверить</button></div>
     <div class="row"><div>Отправлять ключ устройства<small>Нужен подпискам, которые ограничивают число устройств</small></div><button class="tg" id="tgHw" aria-label="Отправлять ключ устройства"></button></div>
+    <div class="row" id="rowBg" style="display:none"><div>Работа в фоне<small id="bgHint"></small></div><button class="btn" onclick="$('bgd').classList.add('open')">Настроить</button></div>
     <div class="row" id="rowPorts"><div>Порты для программ<small id="ports"></small></div></div>
    </div>
    <div class="card"><h3>Как это работает</h3><p class="m" id="how"></p><p class="m" id="ver" style="margin-top:10px"></p></div>
@@ -300,6 +303,12 @@ else (() => {
 <div class="sheet" id="updask" onclick="if(event.target==this)updNo()"><div class="pane"><h2 id="updAskH">Обновление</h2>
  <p class="m" id="updAskT" style="margin:0 0 4px"></p>
  <div class="acts"><button class="pri" id="updYes">Установить</button><button class="btn" onclick="updNo()">Не сейчас</button></div></div></div>
+<div class="sheet" id="bgd" onclick="if(event.target==this)this.classList.remove('open')"><div class="pane"><h2>Работа в фоне</h2>
+ <p class="m" style="margin:0 0 8px">Чтобы подключение не пропадало, телефон не должен закрывать программу.</p>
+ <div class="row" id="bgBat"><div>Батарея<small>Телефон спросит, можно ли работать в фоне. Ответьте «Разрешить»</small></div><button class="btn" onclick="call('bg',{what:'bat'})">Открыть</button></div>
+ <div class="row" id="bgAuto"><div>Автозапуск<small>Найдите в списке Niiiiii Connect и включите</small></div><button class="btn" onclick="call('bg',{what:'auto'})">Открыть</button></div>
+ <div class="row"><div>Настройки программы<small>Батарея, уведомления и другие разрешения</small></div><button class="btn" onclick="call('bg',{what:'page'})">Открыть</button></div>
+ <div class="acts"><button class="pri" onclick="$('bgd').classList.remove('open')">Готово</button></div></div></div>
 <div class="sheet" id="ask" onclick="if(event.target==this)askEnd(false)"><div class="pane" role="alertdialog" aria-labelledby="askT"><h2 id="askT"></h2>
  <div class="acts"><button class="pri" id="askYes" onclick="askEnd(true)"></button><button class="btn" onclick="askEnd(false)">Отмена</button></div></div></div>
 <div class="menu" id="menu"></div>
@@ -459,7 +468,16 @@ async function updGo(){
  $("updb").innerHTML="<div>Перезапускаю…</div>";try{await call("restart")}catch(e){}
  for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,500));try{await call("state");location.reload();return}catch(e){}}
  toast("Программа не запустилась снова — откройте её заново",true)}
-function draw(){if(!S)return;migrate();plan();updB();updAsk();if(page=="pMain")head();
+// 1.4.0 (T-81): телефон закрывает программу; что со связью. Только Android: на ПК этих полей нет
+function when(t){const d=new Date(t),n=new Date(),y=new Date(n);y.setDate(n.getDate()-1);return (d.toDateString()==n.toDateString()?"сегодня":d.toDateString()==y.toDateString()?"вчера":d.toLocaleDateString("ru-RU",{day:"numeric",month:"long"}))+" в "+d.toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"})}
+let dgWas=false;
+function keepB(){const b=S.bg||{},k=$("kill"),g=S.on&&S.diag,d=$("diag");k.hidden=!b.kill||g;d.hidden=!g;      // одна карточка за раз
+ if(g&&S.diag.k=="server"){exitCode="";exitTxt="Нет ответа";exitSub=""}const w=dgWas;dgWas=!!g;if(w&&!g&&S.on)setTimeout(check,300);
+ if(b.kill){k.innerHTML='<div>Телефон закрыл программу<small class="pt">'+when(b.kill).replace(/^./,x=>x.toUpperCase())+'. Разрешите ей работать в фоне.</small></div><button class="btn" id="killGo">Разрешить</button><button class="ib" id="killNo" title="Скрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';$("killGo").onclick=()=>$("bgd").classList.add("open");$("killNo").onclick=async()=>{await api("bghide");draw()}}
+ if(g){d.innerHTML="<div>"+esc(S.diag.x)+"</div>"+(S.diag.k=="server"?'<button class="btn" id="diagGo">Серверы</button>':"");const x=$("diagGo");if(x)x.onclick=()=>go("pAll")}
+ $("rowBg").style.display=S.bg?"":"none";$("bgHint").textContent=b.free?"Телефон не ограничивает программу":"Телефон может закрыть программу, и подключение пропадёт";
+ $("bgBat").style.display=b.free?"none":"";$("bgAuto").style.display=b.auto?"":"none"}
+function draw(){if(!S)return;migrate();plan();updB();keepB();updAsk();if(page=="pMain")head();
  if(lastOn!==null&&lastOn!==S.on&&!busy)check();lastOn=S.on;
  const pw=$("pw");pw.className="power"+(S.on?" on":"")+(busy?" busy":"");pw.setAttribute("aria-label",S.on?"Отключить":"Подключить");
  $("status").textContent=busy?(S.on?"Переключение…":"Подключение…"):S.on?"Подключено":"Отключено";

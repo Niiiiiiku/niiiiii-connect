@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        core = Core.get(this); current = this;
+        core = Core.get(this); current = this; Keep.born(this);
         web = new WebView(this);
         // Android 15: окно на весь экран. 21.12: отступы даёт рамка вокруг страницы, а не сама страница: WebView свой padding не учитывает,
         // и содержимое уходило под строку состояния и кнопки. ime — чтобы клавиатура не закрывала поля ввода
@@ -97,6 +97,7 @@ public class MainActivity extends Activity {
         pool.submit(this::inkey);
         // «Подключаться при запуске»: разрешение на VPN уже дано — включаем сразу
         if (core.set.optBoolean("auto") && !NcVpn.on && core.srvs.length() > 0 && VpnService.prepare(this) == null) { Core.note("автоподключение"); startVpn(); }
+        else if (Keep.back && Guard.raise(this)) Keep.back = false;      // 1.4.0: телефон закрывал программу
         else if (!NcVpn.on && !NcVpn.busy && Listen.wanted(core)) try { startForegroundService(new Intent(this, NcVpn.class).setAction(NcVpn.HOLD)); } catch (Exception e) { Core.note("пауза без службы: " + e, "w"); }      // 1.3.3: слушать кнопку кабинета
     }
     /** 1.3.0: файл из кабинета несёт подписку в себе: добавить её, спросить разрешение Android и включиться. Одна и та же подписка — один раз */
@@ -275,6 +276,8 @@ public class MainActivity extends Activity {
             case "check":
                 try { extra = core.check(NcVpn.on); } catch (Exception e) { err = "проверка не прошла: " + e.getMessage(); }
                 break;
+            case "bg": Keep.open(this, a.optString("what")); return "{}";      // 1.4.0: настройки телефона для работы в фоне
+            case "bghide": Keep.hide(this); break;
             case "quit": startService(new Intent(this, NcVpn.class).setAction(NcVpn.STOP)); ui.post(this::finishAndRemoveTask); break;
         }
         JSONObject o = new JSONObject(withState(err)); if (extra != null) o.put("check", extra);
@@ -308,6 +311,7 @@ public class MainActivity extends Activity {
                     .put("auto", core.set.optBoolean("auto")).put("rules", core.set.optJSONObject("rules")).put("apps", core.set.optJSONArray("apps")).put("poff", core.set.optJSONArray("poff")).put("autoupd", core.set.optBoolean("autoupd", true))
                     .put("route", core.set.optJSONObject("route") == null ? JSONObject.NULL : core.set.optJSONObject("route")).put("logv", core.set.optLong("logv", 0)).put("theme", core.set.optString("theme")));
             JSONObject sr = core.subRoute(); o.put("subroute", sr == null ? JSONObject.NULL : sr).put("geo", core.geoInfo());
+            o.put("bg", Keep.bg(this)).put("diag", Keep.diag == null ? JSONObject.NULL : Keep.diag);
             o.put("upd", upd);
             JSONArray subs = new JSONArray(), cs = core.subs, cv = core.srvs;      // свои ссылки: обновление подписки подменяет списки целиком
             for (int i = 0; i < cs.length(); i++) {
@@ -400,7 +404,8 @@ public class MainActivity extends Activity {
     static void subAuto(android.content.Context ctx, boolean fresh) {      // 21.12: без ссылки на окно — цикл обновления живёт дольше него
         Core core = Core.get(ctx); int r = core.updateDue(fresh); if (r == 0) return;
         if (r == 2 && NcVpn.on) { Core.note("сервер в подписке изменился — переподключаю"); ctx.startService(new Intent(ctx, NcVpn.class).setAction(NcVpn.START)); }
-        core.pingAll(); refresh();
+        if (ctx.getSystemService(android.os.PowerManager.class).isInteractive()) core.pingAll();      // 1.4.0: ночью серверы не опрашивать
+        refresh();
     }
     /** 1.2.0: базы профиля раз в 72 ч или по routing-geo-update-interval подписки (как sub_loop эталона); новые берутся при следующем подключении */
     static void geoAuto(android.content.Context ctx) {

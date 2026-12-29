@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.3.7";   // = versionName в AndroidManifest.xml, build.sh сверяет
+    public static final String VER = "1.4.0";   // = versionName в AndroidManifest.xml, build.sh сверяет
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
     // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
@@ -84,6 +84,7 @@ public final class Core {
     static final java.util.ArrayDeque<JSONObject> LOG = new java.util.ArrayDeque<>();
     public static void note(String s) { note(s, "i"); }
     public static void note(String s, String lv) {
+        try { if (android.util.Log.isLoggable("NiiiiiiConnect", android.util.Log.VERBOSE)) android.util.Log.v("NiiiiiiConnect", s); } catch (Throwable ignored) { }      // только по adb setprop, для проверок
         try { JSONObject e = new JSONObject().put("t", System.currentTimeMillis()).put("lv", lv).put("src", "app").put("m", s);
             synchronized (LOG) { LOG.addLast(e); while (LOG.size() > 500) LOG.removeFirst(); } } catch (JSONException ignored) { }
     }
@@ -592,6 +593,8 @@ public final class Core {
                 .put(new JSONObject().put("tag", "tun-in").put("protocol", "tun").put("settings", new JSONObject().put("name", "xray0").put("MTU", 1500)).put("sniffing", sn))
                 .put(new JSONObject().put("tag", "socks-in").put("protocol", "socks").put("listen", "127.0.0.1").put("port", SOCKS).put("settings", new JSONObject().put("udp", false).put("auth", "password").put("accounts", new JSONArray().put(new JSONObject().put("user", SU).put("pass", SP)))).put("sniffing", sn)));
         // 1.2.0: ядро пишет в файлы; «Подробно на час» — debug и журнал соединений
+        JSONObject bo = c.optJSONObject("burstObservatory"), pc = bo == null ? null : bo.optJSONObject("pingConfig");
+        if (pc != null) pc.put("interval", "10m");      // 1.4.0 (T-82): на телефоне проверки серверов раз в 10 минут, а не в минуту; связь при включённом экране проверяет Keep
         boolean v = logvOn();
         c.put("log", new JSONObject().put("loglevel", v ? "debug" : "warning").put("error", new File(dir, "xray.log").getAbsolutePath()).put("access", v ? new File(dir, "access.log").getAbsolutePath() : "none"));
         // счётчики трафика для скорости на главном экране (queryAllOutboundTrafficStats)
@@ -817,6 +820,13 @@ public final class Core {
         if (bl != null) o.put("loc", bl).put("ms", ms); else o.put("loc", rest).put("ms", ms2).put("blocked", "none");
         if (bl != null && rest != null) o.put("rest", rest);
         return o;
+    }
+    /** 1.4.0: отвечает ли сервер: один короткий запрос через него */
+    boolean alive() {
+        for (String h : BLOCKED_HOSTS) try { viaSocks(h); return true; } catch (Exception ignored) { }
+        JSONObject r = set.optJSONObject("route"); String cur = r == null ? "sub" : r.optString("cur", "sub");
+        if (!cur.equals("sub") && !cur.equals("blocked") && !cur.equals("all")) try { viaSocks(TRACE_HOST); return true; } catch (Exception ignored) { }      // в своём профиле эти сайты могут идти мимо сервера
+        return false;
     }
     static String loc(String t) { Matcher m = Pattern.compile("loc=(\\w+)").matcher(t); return m.find() ? m.group(1) : "?"; }
     /** SOCKS5 с логином и паролем (в Java нет надёжного способа передать пароль SOCKS), потом TLS с проверкой имени */

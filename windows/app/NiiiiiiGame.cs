@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.3.7.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 namespace NiiiiiiGame
 {

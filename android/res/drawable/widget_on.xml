@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape android:shape="oval"><gradient android:startColor="#6d5bf0" android:endColor="#c0568a" android:angle="315"/></shape></item>
+    <item android:drawable="@drawable/widget_logo" android:left="10dp" android:top="10dp" android:right="10dp" android:bottom="10dp"/>
+</layer-list>

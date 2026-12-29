@@ -28,7 +28,9 @@ static class Setup
         bool quiet = a.Contains("/quiet") || a.Contains("/S");
         try
         {
-            if (a.Contains("/uninstall")) return Uninstall(quiet);
+            // 29.12 (T-85): uninstall.exe — копия установщика; двойной щелчок по нему тоже удаляет, а не ставит заново
+            var self = Path.GetFileName(Assembly.GetExecutingAssembly().Location);
+            if (a.Contains("/uninstall") || string.Equals(self, "uninstall.exe", StringComparison.OrdinalIgnoreCase)) return Uninstall(quiet);
             // 1.1.10: автообновление из программы — /quiet /run [/hidden] [/connect]: после установки запустить её снова
             return Install(quiet, a.Contains("/run") ? (a.Contains("/hidden") ? "--autostart " : "") + (a.Contains("/connect") ? "--connect" : "") : null);
         }
@@ -94,10 +96,10 @@ static class Setup
         foreach (var l in new[] { StartLnk, DeskLnk }) try { File.Delete(l); } catch { }
         Registry.CurrentUser.DeleteSubKeyTree(Key, false);
         try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\niiiiii", false); } catch { }    // ссылки «Подключить» из кабинета
+        if (!quiet) Msg("Niiiiii Connect удалена.", MessageBoxIcon.Information);    // до стирания: открытое окно держит uninstall.exe
         // сам себя удалить нельзя: папку убирает cmd после выхода
-        var cmd = "/c timeout /t 2 /nobreak >nul & rd /s /q \"" + Dir + "\"";
+        var cmd = "/c for /l %i in (1,1,15) do @if exist \"" + Dir + "\" (%SystemRoot%\\System32\\ping.exe -n 2 127.0.0.1 >nul & rd /s /q \"" + Dir + "\")";    // до 15 попыток: файл может быть ещё занят
         Process.Start(new ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
-        if (!quiet) Msg("Niiiiii Connect удалена.", MessageBoxIcon.Information);
         return 0;
     }
 
