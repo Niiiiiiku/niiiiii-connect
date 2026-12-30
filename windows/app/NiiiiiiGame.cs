@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
 
 namespace NiiiiiiGame
 {
@@ -330,7 +330,8 @@ namespace NiiiiiiGame
     {
         static readonly string[,] H = { { "DWrite.dll", "E37DCA351CAB8789819CF6CAB818E159B03ABDE93B73D9CE4CD164C3D2203E6E" },
                                         { "force-proxy.dll", "4D0E65B7B482006B5B63E2FBE475EC8AC2D4973CFCEACB546C745F4ECF9E0532" } };
-        static string Root { get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Discord"); } }
+        static string root = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Discord");     // не readonly: проверка подставляет свою папку
+        static string Root { get { return root; } }
         static string Sha(string p) { using (var s = SHA256.Create()) using (var f = System.IO.File.OpenRead(p)) return BitConverter.ToString(s.ComputeHash(f)).Replace("-", ""); }
         static List<string> Apps()
         {
@@ -339,8 +340,92 @@ namespace NiiiiiiGame
             foreach (var d in Directory.GetDirectories(Root, "app-*")) { Version v; if (Version.TryParse(System.IO.Path.GetFileName(d).Substring(4), out v)) l.Add(d); }
             return l.OrderBy(d => Version.Parse(System.IO.Path.GetFileName(d).Substring(4))).ToList();
         }
-        public static bool Installed() { return Directory.Exists(Root) && Apps().Count > 0; }
-        public static string Exe() { var a = Apps(); return a.Count == 0 ? null : System.IO.Path.Combine(a[a.Count - 1], "Discord.exe"); }
+        // 31.12 (T-95): новый Discord (Phoenix, без Electron) стоит рядом, в phoenix-*. Библиотеки он берёт только из System32, наш модуль
+        // не загружает: чат идёт через прокси Windows, а голос через сервер — только в TUN
+        static string PhxExe()
+        {
+            try
+            {
+                if (!Directory.Exists(Root)) return null; string best = null; Version bv = null;
+                foreach (var d in Directory.GetDirectories(Root, "phoenix-*"))
+                { Version v; var e = System.IO.Path.Combine(d, "Discord.exe"); if (Version.TryParse(System.IO.Path.GetFileName(d).Substring(8), out v) && (bv == null || v > bv) && System.IO.File.Exists(e)) { bv = v; best = e; } }
+                return best;
+            }
+            catch { return null; }
+        }
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder name, ref int size);
+        // запущенный Discord из своей папки версии (app-* или phoenix-*); корневой Discord.exe — только запускатель
+        static string RunningExe()
+        {
+            string res = null;
+            foreach (var p in Process.GetProcessesByName("Discord"))
+                using (p)
+                {
+                    if (res != null) continue;
+                    var h = OpenProcess(0x1000, false, p.Id); if (h == IntPtr.Zero) continue;     // LIMITED_INFORMATION: видно и Discord с правами администратора
+                    try
+                    {
+                        var sb = new StringBuilder(1024); int n = sb.Capacity;
+                        if (QueryFullProcessImageName(h, 0, sb, ref n) && InVersion(sb.ToString())) res = sb.ToString();
+                    }
+                    finally { CloseHandle(h); }
+                }
+            return res;
+        }
+        static bool InVersion(string f) { return f.StartsWith(Root + "\\app-", StringComparison.OrdinalIgnoreCase) || IsPhx(f); }
+        static bool IsPhx(string f) { return f.StartsWith(Root + "\\phoenix-", StringComparison.OrdinalIgnoreCase); }
+        // какой Discord у человека: запущенный, иначе — тот, что запускатель выбрал последним
+        public static bool Phoenix()
+        {
+            if (!Directory.Exists(Root)) return false;
+            var f = RunningExe(); if (f != null) return IsPhx(f);
+            if (PhxExe() == null) return false; if (Apps().Count == 0) return true;
+            try
+            {
+                using (var s = new FileStream(System.IO.Path.Combine(Root, "updater_launcher.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var r = new StreamReader(s))
+                {
+                    string l, last = ""; while ((l = r.ReadLine()) != null) if (l.StartsWith("selected ")) last = l;
+                    return last.IndexOf("\\phoenix-", StringComparison.OrdinalIgnoreCase) >= 0;
+                }
+            }
+            catch { return false; }
+        }
+        static readonly HashSet<string> kept = new HashSet<string>();
+        static bool Good(string src)
+        {
+            for (int i = 0; i < 2; i++) { var p = System.IO.Path.Combine(src, H[i, 0]); if (!System.IO.File.Exists(p) || Sha(p) != H[i, 1]) return false; }
+            return true;
+        }
+        static bool Has(string dir)
+        {
+            for (int i = 0; i < 2; i++) if (!System.IO.File.Exists(System.IO.Path.Combine(dir, H[i, 0]))) return false;
+            return System.IO.File.Exists(System.IO.Path.Combine(dir, "proxy.txt"));
+        }
+        // прежний Discord обновился при включённой программе: в новую app-* кладём модуль заранее, пока её не запустили.
+        // null — всё на месте; "ok" — положили; "restart" — положили, но Discord уже работает из этой папки без модуля
+        public static string Keep(string src, int port)
+        {
+            try
+            {
+                var apps = Apps(); if (apps.Count == 0) return null;
+                var t = apps[apps.Count - 1]; var exe = System.IO.Path.Combine(t, "Discord.exe");
+                if (Has(t) || !System.IO.File.Exists(exe) || (DateTime.Now - Directory.GetLastWriteTime(t)).TotalSeconds < 20) return null;     // ещё распаковывается
+                if (!Good(src) || !kept.Add(t)) return null;     // одна попытка на папку: если файлы убирает антивирус, не спорим с ним
+                Put(src, t, port); var run = RunningExe();
+                return run != null && run.StartsWith(t + "\\", StringComparison.OrdinalIgnoreCase) ? "restart" : "ok";
+            }
+            catch { return null; }
+        }
+        static void Put(string src, string t, int port)
+        {
+            for (int i = 0; i < 2; i++) System.IO.File.Copy(System.IO.Path.Combine(src, H[i, 0]), System.IO.Path.Combine(t, H[i, 0]), true);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(t, "proxy.txt"), "SOCKS5_PROXY_ADDRESS=127.0.0.1\r\nSOCKS5_PROXY_PORT=" + port, Encoding.ASCII);
+        }
+        public static bool Installed() { return Directory.Exists(Root) && (Apps().Count > 0 || PhxExe() != null); }
+        public static string Exe() { var x = PhxExe(); var a = Apps(); return x != null && (a.Count == 0 || Phoenix()) ? x : a.Count == 0 ? null : System.IO.Path.Combine(a[a.Count - 1], "Discord.exe"); }
         public static bool Mine(string path) { return path != null && path.StartsWith(Root + "\\", StringComparison.OrdinalIgnoreCase); }
         public static bool Running() { return Process.GetProcessesByName("Discord").Length > 0; }
         static bool Stop()
@@ -356,19 +441,24 @@ namespace NiiiiiiGame
             var lnk = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), @"Discord Inc\Discord.lnk");
             bool adm; try { adm = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); } catch { adm = false; }
             if (adm && System.IO.File.Exists(lnk)) { try { Process.Start("explorer.exe", "\"" + lnk + "\""); } catch { } return; }
-            try { Process.Start(new ProcessStartInfo(System.IO.Path.Combine(Root, "Update.exe"), "--processStart Discord.exe") { UseShellExecute = false, WorkingDirectory = Root }); } catch { }
+            // запускатель сам выбирает прежний или новый Discord, а Update.exe знает только прежний
+            var la = System.IO.Path.Combine(Root, "Discord.exe"); if (!System.IO.File.Exists(la)) la = System.IO.Path.Combine(Root, "Update.exe");
+            try { Process.Start(new ProcessStartInfo(la, "--processStart Discord.exe") { UseShellExecute = false, WorkingDirectory = Root }); } catch { }
         }
         public static string On(string src, int port)
         {
-            var apps = Apps(); if (apps.Count == 0) return "Discord не найден";
+            var apps = Apps();
+            if (Phoenix())
+            {   // модуль не поможет, но перезапуск нужен: Discord возьмёт прокси Windows. В прежний кладём заранее: вдруг человек на него вернётся
+                bool was = Stop();
+                try { if (apps.Count > 0 && Good(src)) Put(src, apps[apps.Count - 1], port); } catch { }
+                if (was) Start(); return null;
+            }
+            if (apps.Count == 0) return "Discord не найден";
             for (int i = 0; i < 2; i++) { var p = System.IO.Path.Combine(src, H[i, 0]); if (!System.IO.File.Exists(p) || Sha(p) != H[i, 1]) return "файл " + H[i, 0] + " изменён, Discord не трогаю"; }
             foreach (var a in apps) try { Sweep(a); } catch { }
             bool run = Stop(); var t = apps[apps.Count - 1];
-            try
-            {
-                for (int i = 0; i < 2; i++) System.IO.File.Copy(System.IO.Path.Combine(src, H[i, 0]), System.IO.Path.Combine(t, H[i, 0]), true);
-                System.IO.File.WriteAllText(System.IO.Path.Combine(t, "proxy.txt"), "SOCKS5_PROXY_ADDRESS=127.0.0.1\r\nSOCKS5_PROXY_PORT=" + port, Encoding.ASCII);
-            }
+            try { Put(src, t, port); }
             catch (Exception e) { if (run) Start(); return "Discord: " + e.Message; }
             if (run) Start(); return null;
         }
@@ -611,6 +701,8 @@ namespace NiiiiiiGame
             OptEnvProxy.Click += (s, e) => SetEnvProxy(OptEnvProxy.IsChecked == true);
             F<Button>("RestartBtn").Click += (s, e) => RestartStale();
             F<Button>("RestartClose").Click += (s, e) => { staleOff = true; F<Border>("RestartBanner").Visibility = Visibility.Collapsed; };
+            F<Button>("PhxYes").Click += (s, e) => { F<Border>("PhxBanner").Visibility = Visibility.Collapsed; OptTun.IsChecked = true; SetTun(true); };
+            F<Button>("PhxNo").Click += (s, e) => { S["phxNo"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(); SaveSettings(); ShowPhx(); };
             F<Button>("UpdYes").Click += (s, e) => UpdInstall();
             F<Button>("UpdNo").Click += (s, e) => { F<Border>("UpdBanner").Visibility = Visibility.Collapsed; Note("обновление " + updVer + " отложено"); F<TextBlock>("UpdRes").Text = "Версия " + updVer + " скачана. Установить можно здесь"; };
             F<Button>("PlanBtn").Click += (s, e) => { try { if (planUrl != null) Process.Start(planUrl); } catch { } };
@@ -1493,12 +1585,12 @@ namespace NiiiiiiGame
                 if (dcWant && Discord.Installed())
                 {
                     SubText.Text = "Перезапускаю Discord…";
-                    int sp = curSocks; string r = await Task.Run(() => Discord.On(P("dvp"), sp)); dc = r == null; Note(r ?? "Discord: чат, голос и стримы через сервер");
+                    int sp = curSocks; string r = await Task.Run(() => Discord.On(P("dvp"), sp)); dc = r == null; dcPhx = await Task.Run(() => Discord.Phoenix()); Note(r ?? DcNote());
                 }
                 SaveState(prev, dc); discordOn = dc;
                 on = true; since = DateTime.Now; total = 0; Note("включено: " + l.Full + " · маршруты " + RouteCur(), "w");
                 proxyAt = DateTime.Now; staleOff = false;
-                SetOn(); Toast("Подключено", l.Name + (dc ? " · Discord через сервер" : "")); await Task.Delay(1200); SelfTest(); PingAll(true); ShowStale();
+                SetOn(); Toast("Подключено", l.Name + (dc ? " · Discord через сервер" : "")); await Task.Delay(1200); SelfTest(); PingAll(true); ShowStale(); ShowPhx();
             }
             catch (Exception e)
             {
@@ -1604,7 +1696,7 @@ namespace NiiiiiiGame
         {
             if (busy) return; busy = true; SetBusy("Отключение…");
             await Task.Run(() => ShutdownCore());
-            on = false; busy = false; discordOn = false; Note("отключено", "w"); SetOff(); Toast("Отключено", "Настройки прокси Windows восстановлены"); Check();
+            on = false; busy = false; discordOn = false; ShowPhx(); Note("отключено", "w"); SetOff(); Toast("Отключено", "Настройки прокси Windows восстановлены"); Check();
         }
         void Shutdown() { if (on || System.IO.File.Exists(StateF)) ShutdownCore(); on = false; }
         // выключение без окна: Discord обратно, прокси Windows и переменные прокси как были, свой xray остановить
@@ -1741,6 +1833,7 @@ namespace NiiiiiiGame
             tick++; if (!shot) ShowCab();
             if (!shot) { var f = P("add-link.txt"); if (System.IO.File.Exists(f)) { string u = null; try { u = System.IO.File.ReadAllText(f).Trim(); System.IO.File.Delete(f); } catch { } if (u != null) DeepAdd(u); } }
             if (tick % 3 == 0 && !shot) Incy();
+            if (tick % 5 == 2 && !shot) DcWatch();
             if (older != null && (DateTime.Now >= olderEnd || !Voice(older))) { bool late = DateTime.Now >= olderEnd; DropOlder(); Note(late ? "прежнее подключение закрыто" : "голос Discord перешёл на новое подключение"); }
             if (applyWait && (!on || dead || tick % 5 == 0 && !Voice(xr))) { applyWait = false; ApplySoon(); }
             if (on && !busy)
@@ -2226,23 +2319,50 @@ namespace NiiiiiiGame
         [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint Size, Time; }
         [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput i);
         static int IdleSec() { var i = new LastInput { Size = 8 }; return GetLastInputInfo(ref i) ? (int)(((uint)Environment.TickCount - i.Time) / 1000) : 0; }
+        // ---------- Discord: новый (Phoenix) и обновления (T-95) ----------
+        bool dcPhx, dcBusy;
+        string DcNote() { return !dcPhx ? "Discord: чат, голос и стримы через сервер" : curTun ? "новый Discord: чат, голос и стримы через сервер (TUN)" : "новый Discord: чат через сервер, голос и стримы — только в режиме TUN"; }
+        // полоса «включить TUN?»: новый Discord в режиме прокси; после «Не сейчас» — снова через две недели
+        void ShowPhx()
+        {
+            bool v = on && dcWant && discordOn && dcPhx && !curTun && Long("phxNo") < DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 14 * 86400; var b = F<Border>("PhxBanner");
+            if (v == (b.Visibility == Visibility.Visible)) return;
+            b.Visibility = v ? Visibility.Visible : Visibility.Collapsed;
+            if (v && (!W.IsVisible || W.WindowState == WindowState.Minimized)) Toast("Голос в новом Discord", "Он работает только в режиме TUN. Нажмите, чтобы открыть программу");
+        }
+        // раз в 5 с: человек перешёл на другой Discord или прежний обновился
+        async void DcWatch()
+        {
+            if (dcBusy || busy || !on || !discordOn) return; dcBusy = true;
+            try
+            {
+                bool x = false; string k = null; int sp = curSocks; bool tun = curTun;
+                await Task.Run(() => { x = Discord.Phoenix(); if (!x && !tun) k = Discord.Keep(P("dvp"), sp); });
+                if (!on || busy) return;
+                if (x != dcPhx) { dcPhx = x; Note(DcNote()); ShowApps(null); ShowPhx(); }
+                if (k == null) return;
+                Note("Discord: голосовой модуль поставлен в новую версию" + (k == "restart" ? ", нужен перезапуск Discord" : ""));
+                if (k == "restart") { if (W.IsVisible && W.WindowState != WindowState.Minimized) Toast2("Перезапустите Discord, чтобы голос шёл через сервер."); else Toast("Перезапустите Discord", "Тогда голос пойдёт через сервер"); }
+            }
+            finally { dcBusy = false; }
+        }
         async void SetTun(bool v)
         {
             S["tun"] = v; SaveSettings(); Note("режим TUN: " + (v ? "вкл" : "выкл"));
             TunPillUpd();
             if (v && !System.IO.File.Exists(P("wintun.dll"))) { Toast2("Для режима TUN нужен файл wintun.dll рядом с программой.", true); return; }
             if (!on) { Toast2(v ? "Режим TUN включится при подключении" : "Режим TUN выключен"); return; }
-            if (v && !Admin) { Elevate(true); return; }
+            if (v && !Admin) { if (!Elevate(true)) { OptTun.IsChecked = false; S["tun"] = false; SaveSettings(); TunPillUpd(); } return; }     // отказ в правах: остаёмся в прокси, и видно, что в прокси
             Disconnect(); for (int i = 0; i < 100 && (on || busy); i++) await Task.Delay(100);
             Connect();
         }
         // права администратора: запускаем себя заново через UAC и выходим; новая копия ждёт, пока эта освободит мьютекс, и подключается
-        void Elevate(bool connect)
+        bool Elevate(bool connect)
         {
             var args = "--elevated" + (connect ? " --connect" : "") + (W.IsVisible ? "" : " --autostart");
             try { Process.Start(new ProcessStartInfo(Exe, args) { Verb = "runas", UseShellExecute = true }); }
-            catch (System.ComponentModel.Win32Exception) { Toast2("Без прав администратора режим TUN не включить.", true); return; }
-            Note("перезапуск с правами администратора для TUN"); W.Close();
+            catch (System.ComponentModel.Win32Exception) { Toast2("Без прав администратора режим TUN не включить.", true); return false; }
+            Note("перезапуск с правами администратора для TUN"); W.Close(); return true;
         }
         void RtPane()
         {
@@ -2275,7 +2395,7 @@ namespace NiiiiiiGame
             {
                 var dx = Discord.Exe();
                 Apps.Add(new AppView { Dc = true, R = new AppRule { Path = dx, Name = "Discord", Mode = dcWant ? "proxy" : "direct" }, Name = "Discord", Icon = AppIcon(dx),
-                    Hint = dcWant ? "Через сервер · чат, голос и стримы" + (on && !discordOn ? " · после переподключения" : "") : "Напрямую",
+                    Hint = dcWant ? (on && discordOn && dcPhx && !curTun ? "Чат через сервер · голос только в TUN" : "Через сервер · чат, голос и стримы") + (on && !discordOn ? " · после переподключения" : "") : "Напрямую",
                     ModeBrush = dcWant ? Ui.Acc : Ui.Good });
             }
             foreach (var r in src ?? St.L.Apps)
@@ -2581,9 +2701,9 @@ namespace NiiiiiiGame
             S["discord"] = v; dcWant = v; SaveSettings(); ShowApps(null);
             if (!on || busy || v == discordOn) { if (!on) Toast2(v ? "Discord пойдёт через сервер при подключении" : "Discord будет работать напрямую"); return; }
             busy = true; Toast2("Перезапускаю Discord…");
-            int sp = curSocks; string r = await Task.Run(() => { if (v) return Discord.On(P("dvp"), sp); Discord.Off(); return null; });
+            int sp = curSocks; string r = await Task.Run(() => { if (v) return Discord.On(P("dvp"), sp); Discord.Off(); return null; }); dcPhx = await Task.Run(() => Discord.Phoenix());
             discordOn = v && r == null; var st = LoadState(); if (st != null) { st["discord"] = discordOn; Save(StateF, st); }
-            Note(r ?? (v ? "Discord: через сервер" : "Discord: напрямую")); busy = false; ShowApps(null);
+            Note(r ?? (v ? DcNote() : "Discord: напрямую")); busy = false; ShowApps(null); ShowPhx();
             Toast2(r ?? (discordOn ? "Discord идёт через сервер" : "Discord работает напрямую"), r != null);
         }
         /// <summary>21.12: журналы росли без предела; больше 512 КБ — прошлая часть остаётся в name.1</summary>
@@ -3235,6 +3355,7 @@ namespace NiiiiiiGame
             }
             else { SetExit("Россия · 42 мс"); ExitFlag.Source = Ui.Flag("RU"); ExitFlag.Visibility = Visibility.Visible; }
             if (Array.IndexOf(Args, "--tunon") >= 0) { OptTun.IsChecked = true; TunPillUpd(); }
+            if (Array.IndexOf(Args, "--phx") >= 0) { on = discordOn = dcPhx = dcWant = true; S.Remove("phxNo"); ShowApps(null); ShowPhx(); }     // 31.12: новый Discord в режиме прокси
             if (Array.IndexOf(Args, "--stale") >= 0) { F<TextBlock>("RestartText").Text = "Telegram, Python открыты до подключения и идут мимо сервера. Перезапустить?"; F<Border>("RestartBanner").Visibility = Visibility.Visible; }
             if (Array.IndexOf(Args, "--other") >= 0) ShowOthers(new[] { "Happ, WireGuard", "1" });
             int pi = Array.IndexOf(Args, "--plan");     // --plan 0|1|2: обычный, скоро конец, закончилось; --ann — с уведомлением кабинета
