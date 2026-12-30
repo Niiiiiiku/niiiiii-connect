@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyVersion("1.4.2.0")]
 
 namespace NiiiiiiGame
 {
@@ -340,8 +340,8 @@ namespace NiiiiiiGame
             foreach (var d in Directory.GetDirectories(Root, "app-*")) { Version v; if (Version.TryParse(System.IO.Path.GetFileName(d).Substring(4), out v)) l.Add(d); }
             return l.OrderBy(d => Version.Parse(System.IO.Path.GetFileName(d).Substring(4))).ToList();
         }
-        // 31.12 (T-95): новый Discord (Phoenix, без Electron) стоит рядом, в phoenix-*. Библиотеки он берёт только из System32, наш модуль
-        // не загружает: чат идёт через прокси Windows, а голос через сервер — только в TUN
+        // 31.12 (T-95): новый Discord (Phoenix, без Electron) стоит рядом, в phoenix-*. Библиотеки он берёт только из System32, поэтому прежний
+        // модуль не загружает: чат идёт через прокси Windows, а для голоса программа сама загружает nc-voice.dll (см. VoiceLoad); не вышло — TUN
         static string PhxExe()
         {
             try
@@ -356,6 +356,12 @@ namespace NiiiiiiGame
         [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder name, ref int size);
+        static string ExePath(int pid)
+        {
+            var h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return null;     // LIMITED_INFORMATION: видно и Discord с правами администратора
+            try { var sb = new StringBuilder(1024); int n = sb.Capacity; return QueryFullProcessImageName(h, 0, sb, ref n) ? sb.ToString() : null; }
+            finally { CloseHandle(h); }
+        }
         // запущенный Discord из своей папки версии (app-* или phoenix-*); корневой Discord.exe — только запускатель
         static string RunningExe()
         {
@@ -364,13 +370,7 @@ namespace NiiiiiiGame
                 using (p)
                 {
                     if (res != null) continue;
-                    var h = OpenProcess(0x1000, false, p.Id); if (h == IntPtr.Zero) continue;     // LIMITED_INFORMATION: видно и Discord с правами администратора
-                    try
-                    {
-                        var sb = new StringBuilder(1024); int n = sb.Capacity;
-                        if (QueryFullProcessImageName(h, 0, sb, ref n) && InVersion(sb.ToString())) res = sb.ToString();
-                    }
-                    finally { CloseHandle(h); }
+                    var f = ExePath(p.Id); if (f != null && InVersion(f)) res = f;
                 }
             return res;
         }
@@ -392,6 +392,58 @@ namespace NiiiiiiGame
                 }
             }
             catch { return false; }
+        }
+        // ---------- голос нового Discord в режиме прокси: nc-voice.dll (исходник — voice/) ----------
+        // Работает копия из dvp\run: её держит открытый Discord, а установщику надо менять dvp\nc-voice.dll. Рядом с копией файл с портом:
+        // он есть — модуль ведёт голос в наш SOCKS5, нет — обычным путём, поэтому при выключении Discord не перезапускаем
+        const string VoiceSha = "84C86ED4E11E801364DAA481B6DBF31E2BDA51B0866BC94B3C920088EF452FDA";
+        static string VoiceDir(string src) { return System.IO.Path.Combine(src, "run"); }
+        static string VoicePortF(string src) { return System.IO.Path.Combine(VoiceDir(src), "nc-voice.port"); }
+        public static void VoiceOff(string src) { try { if (System.IO.File.Exists(VoicePortF(src))) System.IO.File.Delete(VoicePortF(src)); } catch { } }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibrary(string f);
+        [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr m, string n);
+        delegate int VoiceFn(uint pid);
+        static VoiceFn voiceLoad, voiceActive;
+        static readonly Dictionary<string, int> voiceTry = new Dictionary<string, int>();
+        static string voiceErr = "";
+        public static string VoiceErr { get { return voiceErr; } }
+        static bool VoiceLib(string src)
+        {
+            if (voiceLoad != null) return true;
+            var a = System.IO.Path.Combine(src, "nc-voice.dll");
+            if (!System.IO.File.Exists(a) || Sha(a) != VoiceSha) { voiceErr = "файла nc-voice.dll нет или он изменён"; return false; }
+            var b = System.IO.Path.Combine(VoiceDir(src), "nc-voice-" + VoiceSha.Substring(0, 8).ToLowerInvariant() + ".dll");
+            foreach (var f in Directory.GetFiles(VoiceDir(src), "nc-voice-*.dll")) if (!string.Equals(f, b, StringComparison.OrdinalIgnoreCase)) try { System.IO.File.Delete(f); } catch { }
+            if (!System.IO.File.Exists(b) || Sha(b) != VoiceSha) System.IO.File.Copy(a, b, true);
+            var m = LoadLibrary(b); if (m == IntPtr.Zero) { voiceErr = "модуль не загрузился, ошибка " + Marshal.GetLastWin32Error(); return false; }
+            voiceActive = (VoiceFn)Marshal.GetDelegateForFunctionPointer(GetProcAddress(m, "nc_voice_active"), typeof(VoiceFn));
+            voiceLoad = (VoiceFn)Marshal.GetDelegateForFunctionPointer(GetProcAddress(m, "nc_voice_load"), typeof(VoiceFn));
+            return true;
+        }
+        // Загрузить модуль во все процессы нового Discord, где его ещё нет. 0 — Discord закрыт, 1 — работает, 2 — не вышло (причина в VoiceErr)
+        public static int VoiceLoad(string src, int port)
+        {
+            try
+            {
+                Directory.CreateDirectory(VoiceDir(src)); var pf = VoicePortF(src);
+                if (!System.IO.File.Exists(pf) || System.IO.File.ReadAllText(pf).Trim() != port.ToString()) System.IO.File.WriteAllText(pf, port.ToString(), Encoding.ASCII);
+                int n = 0; bool bad = false;
+                foreach (var name in new[] { "Discord", "discord_media" })
+                    foreach (var p in Process.GetProcessesByName(name))
+                        using (p)
+                        {
+                            var f = ExePath(p.Id); if (f == null || !IsPhx(f)) continue;
+                            n++; if (!VoiceLib(src)) { bad = true; continue; }
+                            if (voiceActive((uint)p.Id) == 1) continue;
+                            string key; try { key = p.Id + ":" + p.StartTime.Ticks; } catch { key = p.Id + ":"; }
+                            int c; voiceTry.TryGetValue(key, out c); if (c >= 2) { bad = true; continue; }     // не спорим с антивирусом: две попытки на процесс
+                            voiceTry[key] = c + 1; int r = voiceLoad((uint)p.Id); if (r == 0 || p.HasExited) continue;
+                            voiceErr = r == 2 ? "Discord запущен от имени администратора" : "Windows не дала загрузить модуль, шаг " + r;
+                            if (c + 1 >= 2) bad = true;
+                        }
+                return n == 0 ? 0 : bad ? 2 : 1;
+            }
+            catch (Exception e) { voiceErr = e.Message; return 2; }
         }
         static readonly HashSet<string> kept = new HashSet<string>();
         static bool Good(string src)
@@ -449,7 +501,7 @@ namespace NiiiiiiGame
         {
             var apps = Apps();
             if (Phoenix())
-            {   // модуль не поможет, но перезапуск нужен: Discord возьмёт прокси Windows. В прежний кладём заранее: вдруг человек на него вернётся
+            {   // модуль загрузим, когда откроется (DcWatch), а перезапуск нужен: Discord возьмёт прокси Windows. В прежний кладём заранее: вдруг человек на него вернётся
                 bool was = Stop();
                 try { if (apps.Count > 0 && Good(src)) Put(src, apps[apps.Count - 1], port); } catch { }
                 if (was) Start(); return null;
@@ -1712,7 +1764,7 @@ namespace NiiiiiiGame
             foreach (var p in Process.GetProcessesByName("xray"))
                 try { if (string.Equals(p.MainModule.FileName, mine, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(3000); } } catch { }
             try { System.IO.File.Delete(sf); } catch { }
-            Guard(false);
+            Discord.VoiceOff(System.IO.Path.Combine(dir, "dvp")); Guard(false);
         }
         // для «--restore»: порт HTTP из настроек, остальное — как при выключении
         public static void RestoreAll()
@@ -1833,7 +1885,7 @@ namespace NiiiiiiGame
             tick++; if (!shot) ShowCab();
             if (!shot) { var f = P("add-link.txt"); if (System.IO.File.Exists(f)) { string u = null; try { u = System.IO.File.ReadAllText(f).Trim(); System.IO.File.Delete(f); } catch { } if (u != null) DeepAdd(u); } }
             if (tick % 3 == 0 && !shot) Incy();
-            if (tick % 5 == 2 && !shot) DcWatch();
+            if ((tick % 5 == 2 || dcPhx && !curTun && tick % 2 == 0) && !shot) DcWatch();
             if (older != null && (DateTime.Now >= olderEnd || !Voice(older))) { bool late = DateTime.Now >= olderEnd; DropOlder(); Note(late ? "прежнее подключение закрыто" : "голос Discord перешёл на новое подключение"); }
             if (applyWait && (!on || dead || tick % 5 == 0 && !Voice(xr))) { applyWait = false; ApplySoon(); }
             if (on && !busy)
@@ -2320,15 +2372,15 @@ namespace NiiiiiiGame
         [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput i);
         static int IdleSec() { var i = new LastInput { Size = 8 }; return GetLastInputInfo(ref i) ? (int)(((uint)Environment.TickCount - i.Time) / 1000) : 0; }
         // ---------- Discord: новый (Phoenix) и обновления (T-95) ----------
-        bool dcPhx, dcBusy;
-        string DcNote() { return !dcPhx ? "Discord: чат, голос и стримы через сервер" : curTun ? "новый Discord: чат, голос и стримы через сервер (TUN)" : "новый Discord: чат через сервер, голос и стримы — только в режиме TUN"; }
-        // полоса «включить TUN?»: новый Discord в режиме прокси; после «Не сейчас» — снова через две недели
+        bool dcPhx, dcBusy; int dcVoice;     // dcVoice — голос нового Discord: 0 — он закрыт, 1 — через сервер, 2 — модуль не загрузился
+        string DcNote() { return !dcPhx ? "Discord: чат, голос и стримы через сервер" : curTun ? "новый Discord: чат, голос и стримы через сервер (TUN)" : dcVoice == 0 ? "новый Discord: чат через сервер, голосовой модуль — когда Discord откроется" : dcVoice == 1 ? "новый Discord: чат, голос и стримы через сервер" : "новый Discord: чат через сервер, а голос и стримы — нет: " + Discord.VoiceErr; }
+        // полоса «включить TUN?»: голосовой модуль в новый Discord не загрузился; после «Не сейчас» — снова через две недели
         void ShowPhx()
         {
-            bool v = on && dcWant && discordOn && dcPhx && !curTun && Long("phxNo") < DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 14 * 86400; var b = F<Border>("PhxBanner");
+            bool v = on && dcWant && discordOn && dcPhx && !curTun && dcVoice == 2 && Long("phxNo") < DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 14 * 86400; var b = F<Border>("PhxBanner");
             if (v == (b.Visibility == Visibility.Visible)) return;
             b.Visibility = v ? Visibility.Visible : Visibility.Collapsed;
-            if (v && (!W.IsVisible || W.WindowState == WindowState.Minimized)) Toast("Голос в новом Discord", "Он работает только в режиме TUN. Нажмите, чтобы открыть программу");
+            if (v && (!W.IsVisible || W.WindowState == WindowState.Minimized)) Toast("Голос в новом Discord", "Он не идёт через сервер, поможет режим TUN. Нажмите, чтобы открыть программу");
         }
         // раз в 5 с: человек перешёл на другой Discord или прежний обновился
         async void DcWatch()
@@ -2336,10 +2388,11 @@ namespace NiiiiiiGame
             if (dcBusy || busy || !on || !discordOn) return; dcBusy = true;
             try
             {
-                bool x = false; string k = null; int sp = curSocks; bool tun = curTun;
-                await Task.Run(() => { x = Discord.Phoenix(); if (!x && !tun) k = Discord.Keep(P("dvp"), sp); });
+                bool x = false; string k = null; int sp = curSocks, vc = 0; bool tun = curTun;
+                await Task.Run(() => { x = Discord.Phoenix(); if (tun) return; if (x) vc = Discord.VoiceLoad(P("dvp"), sp); else k = Discord.Keep(P("dvp"), sp); });
+                if (!on || !discordOn || curTun) Discord.VoiceOff(P("dvp"));     // выключили, пока загружали
                 if (!on || busy) return;
-                if (x != dcPhx) { dcPhx = x; Note(DcNote()); ShowApps(null); ShowPhx(); }
+                if (x != dcPhx || vc != dcVoice) { dcPhx = x; dcVoice = vc; Note(DcNote()); ShowApps(null); ShowPhx(); }
                 if (k == null) return;
                 Note("Discord: голосовой модуль поставлен в новую версию" + (k == "restart" ? ", нужен перезапуск Discord" : ""));
                 if (k == "restart") { if (W.IsVisible && W.WindowState != WindowState.Minimized) Toast2("Перезапустите Discord, чтобы голос шёл через сервер."); else Toast("Перезапустите Discord", "Тогда голос пойдёт через сервер"); }
@@ -2395,7 +2448,7 @@ namespace NiiiiiiGame
             {
                 var dx = Discord.Exe();
                 Apps.Add(new AppView { Dc = true, R = new AppRule { Path = dx, Name = "Discord", Mode = dcWant ? "proxy" : "direct" }, Name = "Discord", Icon = AppIcon(dx),
-                    Hint = dcWant ? (on && discordOn && dcPhx && !curTun ? "Чат через сервер · голос только в TUN" : "Через сервер · чат, голос и стримы") + (on && !discordOn ? " · после переподключения" : "") : "Напрямую",
+                    Hint = dcWant ? (on && discordOn && dcPhx && !curTun && dcVoice == 2 ? "Чат через сервер · голос только в TUN" : "Через сервер · чат, голос и стримы") + (on && !discordOn ? " · после переподключения" : "") : "Напрямую",
                     ModeBrush = dcWant ? Ui.Acc : Ui.Good });
             }
             foreach (var r in src ?? St.L.Apps)
@@ -2701,7 +2754,7 @@ namespace NiiiiiiGame
             S["discord"] = v; dcWant = v; SaveSettings(); ShowApps(null);
             if (!on || busy || v == discordOn) { if (!on) Toast2(v ? "Discord пойдёт через сервер при подключении" : "Discord будет работать напрямую"); return; }
             busy = true; Toast2("Перезапускаю Discord…");
-            int sp = curSocks; string r = await Task.Run(() => { if (v) return Discord.On(P("dvp"), sp); Discord.Off(); return null; }); dcPhx = await Task.Run(() => Discord.Phoenix());
+            int sp = curSocks; string r = await Task.Run(() => { if (v) return Discord.On(P("dvp"), sp); Discord.Off(); Discord.VoiceOff(P("dvp")); return null; }); dcPhx = await Task.Run(() => Discord.Phoenix());
             discordOn = v && r == null; var st = LoadState(); if (st != null) { st["discord"] = discordOn; Save(StateF, st); }
             Note(r ?? (v ? DcNote() : "Discord: напрямую")); busy = false; ShowApps(null); ShowPhx();
             Toast2(r ?? (discordOn ? "Discord идёт через сервер" : "Discord работает напрямую"), r != null);
@@ -3355,7 +3408,7 @@ namespace NiiiiiiGame
             }
             else { SetExit("Россия · 42 мс"); ExitFlag.Source = Ui.Flag("RU"); ExitFlag.Visibility = Visibility.Visible; }
             if (Array.IndexOf(Args, "--tunon") >= 0) { OptTun.IsChecked = true; TunPillUpd(); }
-            if (Array.IndexOf(Args, "--phx") >= 0) { on = discordOn = dcPhx = dcWant = true; S.Remove("phxNo"); ShowApps(null); ShowPhx(); }     // 31.12: новый Discord в режиме прокси
+            if (Array.IndexOf(Args, "--phx") >= 0) { on = discordOn = dcPhx = dcWant = true; dcVoice = 2; S.Remove("phxNo"); ShowApps(null); ShowPhx(); }     // 31.12: новый Discord в режиме прокси
             if (Array.IndexOf(Args, "--stale") >= 0) { F<TextBlock>("RestartText").Text = "Telegram, Python открыты до подключения и идут мимо сервера. Перезапустить?"; F<Border>("RestartBanner").Visibility = Visibility.Visible; }
             if (Array.IndexOf(Args, "--other") >= 0) ShowOthers(new[] { "Happ, WireGuard", "1" });
             int pi = Array.IndexOf(Args, "--plan");     // --plan 0|1|2: обычный, скоро конец, закончилось; --ann — с уведомлением кабинета

@@ -94,6 +94,9 @@ static class Setup
         var app = Path.Combine(Dir, Exe);
         if (File.Exists(app)) try { var p = Process.Start(new ProcessStartInfo(app, "--restore") { WorkingDirectory = Dir }); p.WaitForExit(15000); } catch { }
         foreach (var l in new[] { StartLnk, DeskLnk }) try { File.Delete(l); } catch { }
+        // голосовой модуль держит открытый Discord: удалить нельзя, а убрать из папки можно
+        var vr = Path.Combine(Dir, "dvp\\run");
+        if (Directory.Exists(vr)) foreach (var f in Directory.GetFiles(vr, "*.dll")) try { File.Delete(f); } catch { try { File.Move(f, Path.Combine(Path.GetTempPath(), Path.GetFileName(f) + "." + DateTime.Now.Ticks)); } catch { } }
         Registry.CurrentUser.DeleteSubKeyTree(Key, false);
         try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\niiiiii", false); } catch { }    // ссылки «Подключить» из кабинета
         if (!quiet) Msg("Niiiiii Connect удалена.", MessageBoxIcon.Information);    // до стирания: открытое окно держит uninstall.exe

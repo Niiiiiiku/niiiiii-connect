@@ -7,7 +7,8 @@ V=$(grep -oP 'AssemblyVersion\("\K[0-9]+\.[0-9]+\.[0-9]+' ../app/NiiiiiiGame.cs)
 PY=${PY:-python}
 rm -rf stage out; mkdir -p stage/dvp out
 (cd ../app && OUT=../setup/stage/NiiiiiiConnect.exe bash build.sh)
-cp "$R/xray.exe" "$R/wintun.dll" "$R/geoip.dat" "$R/geosite.dat" stage/; cp "$R/dvp/DWrite.dll" "$R/dvp/force-proxy.dll" stage/dvp/
+cp "$R/xray.exe" "$R/wintun.dll" "$R/geoip.dat" "$R/geosite.dat" stage/; cp "$R/dvp/DWrite.dll" "$R/dvp/force-proxy.dll" "$R/dvp/nc-voice.dll" stage/dvp/
+grep -q "$(sha256sum < "$R/dvp/nc-voice.dll" | cut -c1-64 | tr a-f A-F)" ../app/NiiiiiiGame.cs || { echo "VoiceSha в NiiiiiiGame.cs не от этого nc-voice.dll"; exit 1; }
 cp THIRD-PARTY.md stage/
 "$PY" -I -c "
 import zipfile, os, sys

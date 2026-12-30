@@ -20,7 +20,7 @@
 - Подписки с названием, сроком и трафиком из заголовков подписки, правила маршрутизации подписки (формат Happ).
 - Список серверов с пингом, «Авто» и балансировка — как задано в подписке.
 - Режимы: «По подписке» и «Весь трафик».
-- Windows: прокси системы или **TUN** (весь трафик компьютера, переключатель на главном экране), правила для программ, игры напрямую, Discord через сервер (чат, голос, стримы; в новом Discord Phoenix голос и стримы — в режиме TUN), импорт из INCY.
+- Windows: прокси системы или **TUN** (весь трафик компьютера, переключатель на главном экране), правила для программ, игры напрямую, Discord через сервер (чат, голос, стримы; новый Discord Phoenix тоже), импорт из INCY.
 - Android: VPN для всех приложений, само приложение идёт мимо VPN.
 - Linux и macOS: прокси системы (GNOME, KDE, macOS) или TUN (нужен пароль администратора). Окно открывается в браузере на `127.0.0.1`, доступ — только по ссылке с ключом.
 
@@ -28,7 +28,7 @@
 
 ## Сборка из исходников
 
-- **Windows** (`windows/`): `bash app/build.sh` — нужен только .NET Framework 4.x из Windows. Выпуск с установщиком: `bash setup/build-release.sh` (рядом с программой должны лежать `xray.exe`, `wintun.dll`, `geoip.dat`, `geosite.dat`, `dvp/`, см. `setup/THIRD-PARTY.md`).
+- **Windows** (`windows/`): `bash app/build.sh` — нужен только .NET Framework 4.x из Windows. Выпуск с установщиком: `bash setup/build-release.sh` (рядом с программой должны лежать `xray.exe`, `wintun.dll`, `geoip.dat`, `geosite.dat`, `dvp/`, см. `setup/THIRD-PARTY.md`). Голосовой модуль нового Discord: `bash voice/build.sh` (Rust и компоновщик Visual Studio).
 - **Android** (`android/`): `bash build.sh` — JDK 17+, Android SDK (`platforms;android-35`, `build-tools;35.0.0`) и `libv2ray.aar` из [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite). Gradle не нужен.
 - **Linux, macOS** (`desktop/`): сборка не нужна, `sh install.sh`.
 

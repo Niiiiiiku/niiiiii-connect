@@ -522,7 +522,7 @@
       <Border x:Name="PhxBanner" Visibility="Collapsed" Margin="16,0,16,8" Padding="14,8,8,8" CornerRadius="12" Background="{DynamicResource c_Tint}" BorderBrush="{DynamicResource c_Tline}" BorderThickness="1">
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBlock Text="У вас новый Discord. Голос и стримы в нём работают только в режиме TUN. Включить TUN?" TextWrapping="Wrap" LineHeight="18" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,10,0"/>
+          <TextBlock Text="Голос и стримы в новом Discord сейчас не идут через сервер. Включить режим TUN?" TextWrapping="Wrap" LineHeight="18" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,10,0"/>
           <Button x:Name="PhxYes" Grid.Column="1" Style="{StaticResource Pri}" Content="Включить" VerticalAlignment="Center"/>
           <Button x:Name="PhxNo" Grid.Column="2" Style="{StaticResource Btn}" Content="Не сейчас" VerticalAlignment="Center" Margin="6,0,0,0"/>
         </Grid>
