@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 /** Подписки, серверы, сборка конфига Xray — как niiiiii_connect.py и Core.cs. Хранение: JSON в папке приложения. */
 public final class Core {
-    public static final String VER = "1.4.2";   // = versionName в AndroidManifest.xml, build.sh сверяет
+    public static final String VER = "1.4.3";   // = versionName в AndroidManifest.xml, build.sh сверяет
     static final Pattern LINK = Pattern.compile("^(vless|vmess|trojan|ss|hysteria2|hy2)://.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     static final String MANUAL = "manual";
     // 11.12, аудит: вход SOCKS только для проверки связи — порт случайный, логин и пароль новые при каждом запуске,
@@ -128,7 +128,7 @@ public final class Core {
         for (JSONObject x : items) {
             String l = x.optString("lv"); if (b.length() > 0) b.append('\n');
             b.append(f.format(new java.util.Date(x.optLong("t")))).append("  ").append("e".equals(l) ? "ошибка" : "w".equals(l) ? "важное" : "d".equals(l) ? "отладка" : "инфо")
-             .append("  ").append("core".equals(x.optString("src")) ? "ядро" : "программа").append("  ").append(x.optString("m"));
+             .append("  ").append("core".equals(x.optString("src")) ? "ядро" : "приложение").append("  ").append(x.optString("m"));
         }
         return b.toString();
     }

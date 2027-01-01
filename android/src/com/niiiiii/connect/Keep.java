@@ -63,7 +63,7 @@ final class Keep {
                     if (r == ApplicationExitInfo.REASON_CRASH || r == ApplicationExitInfo.REASON_CRASH_NATIVE || r == ApplicationExitInfo.REASON_ANR) { Core.note("прошлый раз программа упала сама" + why, "e"); return; }
                 }
             }
-            long gap = now - at; Core.note("телефон закрыл программу, не работала до " + Math.max(1, gap / 60_000L) + " мин" + why, "w");
+            long gap = now - at; Core.note("телефон закрыл приложение, не работало до " + Math.max(1, gap / 60_000L) + " мин" + why, "w");
             if (gap >= GAP && !quick) m.edit().putLong("kill", at).apply();
         } catch (Exception e) { Core.note("прошлый запуск: " + e, "w"); }
     }

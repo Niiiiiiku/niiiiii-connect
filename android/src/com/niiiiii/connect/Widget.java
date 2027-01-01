@@ -20,7 +20,7 @@ public class Widget extends AppWidgetProvider {
         Core k = Core.get(c); JSONObject sv = k.server(k.set.optString("line")), d = Keep.diag; boolean on = NcVpn.on, busy = NcVpn.busy;
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         v.setTextViewText(R.id.st, busy ? "Подключение…" : on ? "Подключено" : "Отключено");
-        v.setTextViewText(R.id.sv, on && d != null ? d.optString("x") : sv == null ? "Откройте программу" : sv.optString("name"));
+        v.setTextViewText(R.id.sv, on && d != null ? d.optString("x") : sv == null ? "Откройте приложение" : sv.optString("name"));
         v.setImageViewResource(R.id.bt, on || busy ? R.drawable.widget_on : R.drawable.widget_off); v.setContentDescription(R.id.bt, on ? "Отключить" : "Подключить");
         v.setOnClickPendingIntent(R.id.bt, PendingIntent.getActivity(c, 6, new Intent(c, Flip.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK), PendingIntent.FLAG_IMMUTABLE));
         v.setOnClickPendingIntent(R.id.box, PendingIntent.getActivity(c, 7, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));

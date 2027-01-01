@@ -141,6 +141,13 @@ namespace NiiiiiiGame
         public void Remove(string id) { Subs.RemoveAll(s => s.Id == id); Srvs.RemoveAll(s => s.Sub == id); }
 
         // ---------- обновление подписки (в фоне): null — успех, иначе текст ошибки ----------
+        // 1.4.3 (T-89): без манифеста OSVersion отвечает 6.2, настоящая версия в реестре: 10 или 11 и номер сборки
+        static string WinVer()
+        {
+            try { using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")) { int b = int.Parse(Convert.ToString(k.GetValue("CurrentBuildNumber"))); return (b >= 22000 ? "11." : "10.") + b; } }
+            catch { return "10"; }
+        }
+
         public string Update(Sub s, string ua, string hwid, bool insecure, IWebProxy proxy)
         {
             if (s.Id == Manual) return null;
@@ -150,10 +157,10 @@ namespace NiiiiiiGame
             {
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
                 var q = (HttpWebRequest)WebRequest.Create(s.Url);
-                q.UserAgent = string.IsNullOrWhiteSpace(ua) ? "INCY/1.0 NiiiiiiGame/2.0 (Windows)" : ua.Trim();
+                q.UserAgent = string.IsNullOrWhiteSpace(ua) ? "INCY/1.0 NiiiiiiConnect/" + System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString(3) + " (Windows)" : ua.Trim();
                 q.Timeout = 25000; q.ReadWriteTimeout = 25000; q.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
                 q.Proxy = proxy;
-                if (hwid != null) { q.Headers["X-Hwid"] = hwid; q.Headers["X-Device-OS"] = "Windows"; q.Headers["X-Ver-OS"] = Environment.OSVersion.Version.Major + "." + Environment.OSVersion.Version.Build; q.Headers["X-Device-Model"] = "Windows PC"; }
+                if (hwid != null) { q.Headers["X-Hwid"] = hwid; q.Headers["X-Device-OS"] = "Windows"; q.Headers["X-Ver-OS"] = WinVer(); q.Headers["X-Device-Model"] = "Windows PC"; }
                 if (insecure) q.ServerCertificateValidationCallback = (a, b, c, d) => true;
                 using (var r = (HttpWebResponse)q.GetResponse()) using (var rd = new StreamReader(r.GetResponseStream(), Encoding.UTF8)) { body = rd.ReadToEnd(); h = r.Headers; }
             }

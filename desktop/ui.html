@@ -253,7 +253,7 @@ else (() => {
   <div class="tabs" id="rtTabs"><button data-t="sites" class="on">Сайты</button><button data-t="apps">Программы</button></div>
   <div class="scroll" id="rtSites"><div class="cols">
    <div class="colL">
-    <div class="card"><h3>Что идёт через сервер</h3><div id="pfs" role="radiogroup" aria-label="Профиль маршрутов" style="margin-top:10px"></div></div>
+    <div class="card"><h3>Профиль маршрутизации</h3><div id="pfs" role="radiogroup" aria-label="Профиль маршрутизации" style="margin-top:10px"></div></div>
     <div class="card"><h3>Свои правила</h3><p class="m">Работают в любом профиле и важнее его правил. Выберите список и впишите адреса.</p><div class="seg3" id="segRule"><button data-v="proxy" class="on">Через сервер</button><button data-v="direct">Напрямую</button><button data-v="block">Блокировать</button></div>
      <p class="m" id="ruleHint" style="margin:8px 2px 0"></p><p class="m" style="margin:4px 2px 8px;font-size:12px">example.com — сайт со всеми поддоменами · geosite:youtube — готовый список сайтов · 91.108.4.0/22 — IP-адреса. По одному в строке.</p>
      <textarea id="rules" spellcheck="false" placeholder="example.com&#10;geosite:youtube&#10;geoip:telegram&#10;91.108.4.0/22"></textarea>
@@ -263,7 +263,7 @@ else (() => {
   </div></div>
   <div class="scroll" id="rtApps" hidden>
    <div class="card" id="kCard" hidden><h3>Через сервер</h3><p class="m">Эти программы в России работают только через сервер, поэтому их адреса всегда идут через него — в любом режиме. Выключите, если программе это не нужно.</p><div id="kapps" style="margin-top:6px"></div></div>
-   <div class="card"><h3>Программы напрямую</h3><p class="m">Отмеченные программы идут мимо сервера, остальные — через сервер. Подойдёт для банков и игр. Изменения применяются сразу.</p>
+   <div class="card"><h3>Программы напрямую</h3><p class="m">Отмеченные программы идут напрямую, остальные — через сервер. Подойдёт для банков и игр. Изменения применяются сразу.</p>
     <input type="search" id="aq" placeholder="Поиск программы" oninput="drawApps()" style="margin-top:12px"><div id="apps" style="margin-top:6px"></div></div>
   </div>
  </section>
@@ -274,21 +274,21 @@ else (() => {
    <div class="card">
     <div class="row"><div>Подключаться при запуске<small>Сразу включить последний выбранный сервер</small></div><button class="tg" id="tgAuto" aria-label="Подключаться при запуске"></button></div>
     <div class="row" style="display:block"><div>Тема</div><div class="seg3" id="segTheme" role="radiogroup" aria-label="Тема"><button data-v="">Как в системе</button><button data-v="light">Светлая</button><button data-v="dark">Тёмная</button></div></div>
-    <div class="row"><div>Обновляться автоматически<small id="updHint">Новая версия скачивается с GitHub и проверяется. Перед установкой программа спросит</small></div><button class="tg" id="tgUpd" aria-label="Обновляться автоматически"></button></div>
+    <div class="row"><div>Обновляться автоматически<small id="updHint">Новая версия скачивается с GitHub и проверяется. Перед установкой приложение спросит</small></div><button class="tg" id="tgUpd" aria-label="Обновляться автоматически"></button></div>
     <div class="row"><div>Проверить обновления<small id="updRes">Сразу спросить GitHub, есть ли новая версия</small></div><button class="btn" id="updNow">Проверить</button></div>
-    <div class="row"><div>Отправлять ключ устройства<small>Нужен подпискам, которые ограничивают число устройств</small></div><button class="tg" id="tgHw" aria-label="Отправлять ключ устройства"></button></div>
+    <div class="row"><div>Отправлять идентификатор устройства (HWID)<small>Нужен подпискам, которые ограничивают число устройств</small></div><button class="tg" id="tgHw" aria-label="Отправлять идентификатор устройства (HWID)"></button></div>
     <div class="row" id="rowBg" style="display:none"><div>Работа в фоне<small id="bgHint"></small></div><button class="btn" onclick="$('bgd').classList.add('open')">Настроить</button></div>
-    <div class="row" id="rowPorts"><div>Порты для программ<small id="ports"></small></div></div>
+    <div class="row" id="rowPorts"><div>Локальный прокси<small id="ports"></small></div></div>
    </div>
    <div class="card"><h3>Как это работает</h3><p class="m" id="how"></p><p class="m" id="ver" style="margin-top:10px"></p></div>
-   <div style="display:flex;justify-content:flex-end;margin:4px 0 10px" id="quitRow"><button class="btn" onclick="quit()">Выйти из программы</button></div>
+   <div style="display:flex;justify-content:flex-end;margin:4px 0 10px" id="quitRow"><button class="btn" onclick="quit()">Выйти из приложения</button></div>
   </div>
   <div class="scroll" id="stSubs" hidden><div id="subs"></div><div class="acts" style="margin:0 0 12px"><button class="btn" onclick="upd()">Обновить все</button><button class="btn" onclick="openAdd()">Добавить</button></div></div>
   <div class="scroll" id="stLog" hidden>
    <div class="card">
     <div class="seg3" id="lvSeg" role="radiogroup" aria-label="Уровень"><button data-v="e">Ошибки</button><button data-v="w">Важное</button><button data-v="i" class="on">Всё</button><button data-v="d">Отладка</button></div>
     <input type="search" id="lq" placeholder="Поиск в журнале" style="margin-top:8px" autocomplete="off">
-    <div class="row" id="rowLogv" style="margin-top:6px"><div>Подробно на час<small id="lvHint"></small></div><button class="tg" id="tgLogv" aria-label="Подробно на час"></button></div>
+    <div class="row" id="rowLogv" style="margin-top:6px"><div>Подробный журнал на 1 час<small id="lvHint"></small></div><button class="tg" id="tgLogv" aria-label="Подробный журнал на 1 час"></button></div>
     <div class="acts" style="margin-top:2px"><button class="btn" id="lgPause">Пауза</button><button class="btn" id="lgCopy">Скопировать</button><button class="btn" id="lgShare">Поделиться</button></div>
    </div>
    <div class="card" id="logList" style="padding-top:8px;padding-bottom:8px">…</div>
@@ -304,10 +304,10 @@ else (() => {
  <p class="m" id="updAskT" style="margin:0 0 4px"></p>
  <div class="acts"><button class="pri" id="updYes">Установить</button><button class="btn" onclick="updNo()">Не сейчас</button></div></div></div>
 <div class="sheet" id="bgd" onclick="if(event.target==this)this.classList.remove('open')"><div class="pane"><h2>Работа в фоне</h2>
- <p class="m" style="margin:0 0 8px">Чтобы подключение не пропадало, телефон не должен закрывать программу.</p>
+ <p class="m" style="margin:0 0 8px">Чтобы подключение не пропадало, телефон не должен закрывать приложение.</p>
  <div class="row" id="bgBat"><div>Батарея<small>Телефон спросит, можно ли работать в фоне. Ответьте «Разрешить»</small></div><button class="btn" onclick="call('bg',{what:'bat'})">Открыть</button></div>
  <div class="row" id="bgAuto"><div>Автозапуск<small>Найдите в списке Niiiiii Connect и включите</small></div><button class="btn" onclick="call('bg',{what:'auto'})">Открыть</button></div>
- <div class="row"><div>Настройки программы<small>Батарея, уведомления и другие разрешения</small></div><button class="btn" onclick="call('bg',{what:'page'})">Открыть</button></div>
+ <div class="row"><div>Настройки приложения<small>Батарея, уведомления и другие разрешения</small></div><button class="btn" onclick="call('bg',{what:'page'})">Открыть</button></div>
  <div class="acts"><button class="pri" onclick="$('bgd').classList.remove('open')">Готово</button></div></div></div>
 <div class="sheet" id="ask" onclick="if(event.target==this)askEnd(false)"><div class="pane" role="alertdialog" aria-labelledby="askT"><h2 id="askT"></h2>
  <div class="acts"><button class="pri" id="askYes" onclick="askEnd(true)"></button><button class="btn" onclick="askEnd(false)">Отмена</button></div></div></div>
@@ -319,7 +319,7 @@ if(window.NC)document.getElementById("touch").media="all";
 const K="%TOKEN%";let S=null,busy=false,tick=null,page="pMain",exitTxt=null,exitSub="",exitCode="",checking=false,pinging=false,HD=[],HU=[],total=0,ruleT="proxy",rulesDraft=null,APPS=null,lastOn=null;
 const CB={};let cbn=0;window.NC_done=(id,j)=>{const f=CB[id];delete CB[id];if(f)f(j)};
 function call(p,b){if(window.NC)return new Promise(r=>{const id="c"+(++cbn);CB[id]=r;NC.call(id,p,JSON.stringify(b||{}))});
- return fetch("/api/"+p,{method:"POST",headers:{"X-Key":K,"Content-Type":"application/json"},body:JSON.stringify(b||{})}).then(r=>r.json()).catch(()=>({err:"программа не отвечает"}))}
+ return fetch("/api/"+p,{method:"POST",headers:{"X-Key":K,"Content-Type":"application/json"},body:JSON.stringify(b||{})}).then(r=>r.json()).catch(()=>({err:"приложение не отвечает"}))}
 async function api(p,b){const j=await call(p,b);if(j.err)toast(j.err,true);if(j.subs)S=j;return j}
 const $=id=>document.getElementById(id);
 function toast(t,bad){const e=$("toast");e.textContent=t;e.className="toast show"+(bad?" bad":"");clearTimeout(e._t);e._t=setTimeout(()=>e.className="toast",bad?6000:2800)}
@@ -375,7 +375,7 @@ function logo(){return '<svg class="logo" viewBox="0 0 128 128"><rect width="128
 function pingCls(v,x){return v==null?(pinging||S.pinged===false?"n":"b"):x&&x.real?(v<700?"g":v<1500?"w":"b"):v<80?"g":v<200?"w":"b"}
 function pingTxt(x){return x.ping==null&&(pinging||S.pinged===false)?"…":x.ping==null?"нет связи":x.ping+" мс"}
 // ---------- шапка и страницы ----------
-const TITLES={pAll:"Все серверы",pRoutes:"Маршруты",pSet:"Настройки"};
+const TITLES={pAll:"Все серверы",pRoutes:"Маршрутизация",pSet:"Настройки"};
 const IC={sun:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v1.8M12 19.2V21M3 12h1.8M19.2 12H21M5.6 5.6l1.3 1.3M17.1 17.1l1.3 1.3M18.4 5.6l-1.3 1.3M6.9 17.1l-1.3 1.3"/></svg>',moon:'<svg viewBox="0 0 24 24"><path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z"/></svg>',
  gear:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
  route:'<svg viewBox="0 0 24 24"><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="5" r="2.2"/><path d="M8.2 19H17a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h8.8"/></svg>',
@@ -386,7 +386,7 @@ async function setTheme(v){Theme.pick(v);if(S)S.set.theme=v;head();drawSet();awa
 function flip(){const t=document.documentElement.dataset.theme=="light"?"dark":"light";setTheme(t==Theme.sys()?"":t)}
 function thm(){const l=document.documentElement.dataset.theme=="light",t=l?"Тёмная тема":"Светлая тема";return '<button class="ib thm" title="'+t+'" aria-label="'+t+'" onclick="flip()">'+(l?IC.moon:IC.sun)+"</button>"}
 addEventListener("theme",()=>{if(S)head()});
-function head(){const h=$("hd");if(page=="pMain")h.innerHTML=logo()+'<h1>Niiiiii Connect</h1>'+thm()+cabA("ib")+'<button class="ib" title="Маршруты" onclick="go(\'pRoutes\')">'+IC.route+'</button><button class="ib" title="Настройки" onclick="go(\'pSet\')">'+IC.gear+"</button>";
+function head(){const h=$("hd");if(page=="pMain")h.innerHTML=logo()+'<h1>Niiiiii Connect</h1>'+thm()+cabA("ib")+'<button class="ib" title="Маршрутизация" onclick="go(\'pRoutes\')">'+IC.route+'</button><button class="ib" title="Настройки" onclick="go(\'pSet\')">'+IC.gear+"</button>";
  else h.innerHTML='<button class="ib" title="Назад" onclick="back()">'+IC.back+"</button><h1>"+TITLES[page]+"</h1>"+(page!="pSet"?'<button class="ib" title="Настройки" onclick="go(\'pSet\')">'+IC.gear+"</button>":thm())}
 // 1.3.4: кабинет поставщика (profile-web-page-url) с главного экрана: Telegram без сервера может не открыться, а сайт поставщика идёт напрямую
 function cabUrl(own){const ok=s=>s&&/^https:\/\//.test(s.web||""),c=cur(),L=S.subs||[],a=c&&L.find(s=>s.id==c.sub);return ok(a)?a.web:own?"":(L.find(ok)||{}).web||""}
@@ -434,7 +434,7 @@ function popMenu(b,items){const m=$("menu");m.innerHTML=items.map((a,i)=>'<butto
  m.querySelectorAll("button").forEach(x=>x.onclick=e=>{e.stopPropagation();closeMenu();items[+x.dataset.i][1]()})}
 function subMenu(b,id){const sb=S.subs.find(s=>s.id==id)||{},it=[];
  if(id=="manual"){it.push(["Добавить серверы",()=>openAdd()]);it.push(["Удалить все свои серверы",()=>rm(id,"Удалить все свои серверы?"),1])}
- else{it.push(["Обновить",async()=>{toast("Обновляю…");const j=await api("update",{id});if(!j.err)toast("Подписка обновлена");draw()},0,sb.updated?"обновлена "+ago(sb.updated):""]);
+ else{it.push(["Обновить",async()=>{toast("Обновление…");const j=await api("update",{id});if(!j.err)toast("Подписка обновлена");draw()},0,sb.updated?"обновлена "+ago(sb.updated):""]);
   if(/^https:\/\//.test(sb.web||""))it.push(["Кабинет",()=>window.open(sb.web,"_blank","noopener")]);if(/^https:\/\//.test(sb.support||""))it.push(["Поддержка",()=>window.open(sb.support,"_blank","noopener")]);
   it.push(["Удалить подписку",()=>rm(id),1,"вместе с её серверами"])}
  popMenu(b,it)}
@@ -450,7 +450,7 @@ function cur(){const L=lines();return L.find(x=>x.key==S.line)||L[0]}
 // 11.12, 1.1.10: обновление. Android: APK скачивается сам на Wi‑Fi, ставит человек; Linux/macOS: файлы уже заменены — нужен перезапуск
 function updB(){const el=$("updb"),u=S.upd||{};if(!u.ver){el.hidden=true;return}
  let t,b;
- if(AND()){t=u.busy?"Ставлю версию "+u.ver+"…":"Вышла версия "+u.ver+(u.err?" · "+u.err:"");b=u.busy?"":'<button class="btn" id="updGo">Обновить</button>'}
+ if(AND()){t=u.busy?"Установка версии "+u.ver+"…":"Вышла версия "+u.ver+(u.err?" · "+u.err:"");b=u.busy?"":'<button class="btn" id="updGo">Обновить</button>'}
  else if(u.ready){t="Версия "+u.ver+" установлена, заработает после перезапуска";b='<button class="btn" id="updGo">Перезапустить</button>'}
  else if(u.got){t="Вышла версия "+u.ver+(u.err?" · "+u.err:"");b='<button class="btn" id="updGo">Установить</button>'}
  else{t="Вышла версия "+u.ver;b='<a class="btn" href="https://github.com/Niiiiiiku/niiiiii-connect/releases/latest" target="_blank" rel="noopener noreferrer">Скачать</a>'}
@@ -459,23 +459,23 @@ function updB(){const el=$("updb"),u=S.upd||{};if(!u.ver){el.hidden=true;return}
 // один раз на версию (отказ помнится); полоса сверху остаётся, кнопка «Проверить» в настройках спрашивает снова
 function updAsk(force){const u=S.upd||{};if(!u.ver||u.busy||(!AND()&&(u.ready||!u.got)))return;let no={};try{no=JSON.parse(localStorage.updNo||"{}")}catch(e){}
  if(!force&&no.v==u.ver)return;if($("updask").classList.contains("open"))return;
- $("updAskH").textContent="Вышла версия "+u.ver;$("updAskT").textContent="Установить сейчас?"+(AND()?" Android попросит подтвердить установку.":" Программа перезапустится"+(S.on?", подключение восстановится.":"."));
+ $("updAskH").textContent="Вышла версия "+u.ver;$("updAskT").textContent="Установить сейчас?"+(AND()?" Android попросит подтвердить установку.":" Приложение перезапустится"+(S.on?", подключение восстановится.":"."));
  $("updYes").onclick=()=>{$("updask").classList.remove("open");updGo()};$("updask").classList.add("open")}
 function updNo(){try{localStorage.updNo=JSON.stringify({v:(S.upd||{}).ver})}catch(e){}$("updask").classList.remove("open")}
 async function updGo(){
  if(AND()){S.upd.busy=true;updB();await api("updget");updB();return}
- if(S.upd&&S.upd.got&&!S.upd.ready){$("updb").innerHTML="<div>Ставлю версию "+esc(S.upd.ver)+"…</div>";const j=await api("updget");if(j.err){updB();return}}
- $("updb").innerHTML="<div>Перезапускаю…</div>";try{await call("restart")}catch(e){}
+ if(S.upd&&S.upd.got&&!S.upd.ready){$("updb").innerHTML="<div>Установка версии "+esc(S.upd.ver)+"…</div>";const j=await api("updget");if(j.err){updB();return}}
+ $("updb").innerHTML="<div>Перезапуск…</div>";try{await call("restart")}catch(e){}
  for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,500));try{await call("state");location.reload();return}catch(e){}}
- toast("Программа не запустилась снова — откройте её заново",true)}
+ toast("Приложение не запустилось, откройте его вручную",true)}
 // 1.4.0 (T-81): телефон закрывает программу; что со связью. Только Android: на ПК этих полей нет
 function when(t){const d=new Date(t),n=new Date(),y=new Date(n);y.setDate(n.getDate()-1);return (d.toDateString()==n.toDateString()?"сегодня":d.toDateString()==y.toDateString()?"вчера":d.toLocaleDateString("ru-RU",{day:"numeric",month:"long"}))+" в "+d.toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"})}
 let dgWas=false;
 function keepB(){const b=S.bg||{},k=$("kill"),g=S.on&&S.diag,d=$("diag");k.hidden=!b.kill||g;d.hidden=!g;      // одна карточка за раз
  if(g&&S.diag.k=="server"){exitCode="";exitTxt="Нет ответа";exitSub=""}const w=dgWas;dgWas=!!g;if(w&&!g&&S.on)setTimeout(check,300);
- if(b.kill){k.innerHTML='<div>Телефон закрыл программу<small class="pt">'+when(b.kill).replace(/^./,x=>x.toUpperCase())+'. Разрешите ей работать в фоне.</small></div><button class="btn" id="killGo">Разрешить</button><button class="ib" id="killNo" title="Скрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';$("killGo").onclick=()=>$("bgd").classList.add("open");$("killNo").onclick=async()=>{await api("bghide");draw()}}
+ if(b.kill){k.innerHTML='<div>Телефон закрыл приложение<small class="pt">'+when(b.kill).replace(/^./,x=>x.toUpperCase())+'. Разрешите ей работать в фоне.</small></div><button class="btn" id="killGo">Разрешить</button><button class="ib" id="killNo" title="Скрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';$("killGo").onclick=()=>$("bgd").classList.add("open");$("killNo").onclick=async()=>{await api("bghide");draw()}}
  if(g){d.innerHTML="<div>"+esc(S.diag.x)+"</div>"+(S.diag.k=="server"?'<button class="btn" id="diagGo">Серверы</button>':"");const x=$("diagGo");if(x)x.onclick=()=>go("pAll")}
- $("rowBg").style.display=S.bg?"":"none";$("bgHint").textContent=b.free?"Телефон не ограничивает программу":"Телефон может закрыть программу, и подключение пропадёт";
+ $("rowBg").style.display=S.bg?"":"none";$("bgHint").textContent=b.free?"Телефон не ограничивает приложение":"Телефон может закрыть приложение, и подключение пропадёт";
  $("bgBat").style.display=b.free?"none":"";$("bgAuto").style.display=b.auto?"":"none"}
 function draw(){if(!S)return;migrate();plan();updB();keepB();updAsk();if(page=="pMain")head();
  if(lastOn!==null&&lastOn!==S.on&&!busy)check();lastOn=S.on;
@@ -491,7 +491,7 @@ function draw(){if(!S)return;migrate();plan();updB();keepB();updAsk();if(page=="
  const md=pName(RT().cur);
  $("cMode").innerHTML='<svg viewBox="0 0 24 24"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/></svg>'+md;
  $("segTun").style.display=AND()?"none":"";$("segTun").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v==(S.set.tun?"1":"0")));
- $("cExit").innerHTML=checking?"Проверяю…":exitTxt?(exitSub?'<span class="x2"><span>'+(exitCode?flag(exitCode):"")+esc(exitTxt)+'</span><small>'+exitSub+'</small></span>':(exitCode?flag(exitCode):"")+esc(exitTxt)):"Проверить выход";
+ $("cExit").innerHTML=checking?"Проверка…":exitTxt?(exitSub?'<span class="x2"><span>'+(exitCode?flag(exitCode):"")+esc(exitTxt)+'</span><small>'+exitSub+'</small></span>':(exitCode?flag(exitCode):"")+esc(exitTxt)):"Проверить выход";
  if(page=="pSet")drawSet();
  clearInterval(tick);if(S.on)tick=setInterval(()=>{const c=cur();$("sub").textContent=dur()+" · "+(c?c.name:"")},1000);
  if(S.deep){const d=S.deep;S.deep=null;openAdd(d,"Ссылка пришла из браузера ("+host(d)+"). Нажмите «Добавить», если это ваша подписка.")}}
@@ -532,7 +532,7 @@ function drawAll(){if(!S)return;const q=$("q").value.trim().toLowerCase(),sel=cu
 // ---------- маршруты ----------
 // ---------- маршруты: профили (1.2.0) ----------
 const BIN={sub:["Как в подписке","Российское напрямую, остальное через сервер, как задано подпиской."],blocked:["Заблокированное","Через сервер только заблокированное, остальное напрямую."],all:["Весь трафик","Всё через сервер, кроме домашней сети."]};
-const RH={proxy:"Эти сайты всегда идут через сервер, в любом профиле.",direct:"Эти сайты всегда идут мимо сервера, в любом профиле. Например, банк или сайт, который не пускает из-за границы.",block:"Эти адреса не откроются совсем. Например, реклама."};
+const RH={proxy:"Эти сайты всегда идут через сервер, в любом профиле.",direct:"Эти сайты всегда идут напрямую, в любом профиле. Например, банк или сайт, который не пускает из-за границы.",block:"Эти адреса не откроются совсем. Например, реклама."};
 const RT=()=>{const r=S.set&&S.set.route;return {cur:(r&&r.cur)||({split:"blocked",global:"all"}[S.set.mode]||"sub"),my:r&&Array.isArray(r.my)?r.my:[]}};
 const pName=id=>{if(BIN[id])return BIN[id][0];const p=RT().my.find(x=>x.id==id);return p?(p.Name||"Профиль"):BIN.sub[0]};
 const DEFSUB={GlobalProxy:"false",ProxySites:["geosite:ru-blocked"],ProxyIp:["geoip:ru-blocked"]};
@@ -580,9 +580,9 @@ function drawAdv(){$("advH").classList.toggle("open",advOpen);$("advH").setAttri
   h='<div class="ed"><label class="fl">Название<input type="text" data-f="Name" maxlength="40" value="'+esc(t.Name)+'"></label>';
   for(const [k,n] of LS)h+='<div class="sh">'+n+"</div>"+ta(k+"Sites","Сайты","example.com&#10;geosite:youtube")+ta(k+"Ip","IP","91.108.4.0/22&#10;geoip:telegram");
   h+='<div class="sh">Остальное</div><div class="seg3"><button data-a="gp" data-v="true" class="'+(t.gp=="true"?"on":"")+'">Через сервер</button><button data-a="gp" data-v="false" class="'+(t.gp=="false"?"on":"")+'">Напрямую</button></div>';
-  h+='<div class="sh">DNS</div><label class="fl">DNS через сервер<input type="text" data-f="rem" value="'+esc(t.rem)+'" placeholder="https://1.1.1.1/dns-query" autocapitalize="off" spellcheck="false"></label><label class="fl">Местный DNS, для российских сайтов<input type="text" data-f="loc" value="'+esc(t.loc)+'" placeholder="77.88.8.8" autocapitalize="off" spellcheck="false"></label>';
-  h+='<div class="sh">Порядок списков</div><p class="m">Что выше, то важнее.</p>'+t.ord.map((k,i)=>'<div class="orow"><span>'+(i+1)+". "+ORD[k]+'</span><button class="ib" title="Выше" data-a="mv" data-i="'+i+'" data-d="-1"'+(i?"":" disabled")+'><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button class="ib" title="Ниже" data-a="mv" data-i="'+i+'" data-d="1"'+(i<2?"":" disabled")+'><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button></div>').join("");
-  h+='<div class="sh">Базы списков</div><label class="fl">Адрес geoip<input type="text" data-f="gi" value="'+esc(t.gi)+'" placeholder="https://…/geoip.dat" autocapitalize="off" spellcheck="false"></label><label class="fl">Адрес geosite<input type="text" data-f="gs" value="'+esc(t.gs)+'" placeholder="https://…/geosite.dat" autocapitalize="off" spellcheck="false"></label>';
+  h+='<div class="sh">DNS</div><label class="fl">DNS через сервер<input type="text" data-f="rem" value="'+esc(t.rem)+'" placeholder="https://1.1.1.1/dns-query" autocapitalize="off" spellcheck="false"></label><label class="fl">DNS для российских сайтов<input type="text" data-f="loc" value="'+esc(t.loc)+'" placeholder="77.88.8.8" autocapitalize="off" spellcheck="false"></label>';
+  h+='<div class="sh">Приоритет списков</div><p class="m">Что выше, то важнее.</p>'+t.ord.map((k,i)=>'<div class="orow"><span>'+(i+1)+". "+ORD[k]+'</span><button class="ib" title="Выше" data-a="mv" data-i="'+i+'" data-d="-1"'+(i?"":" disabled")+'><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button class="ib" title="Ниже" data-a="mv" data-i="'+i+'" data-d="1"'+(i<2?"":" disabled")+'><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button></div>').join("");
+  h+='<div class="sh">Базы GeoIP и GeoSite</div><label class="fl">Адрес geoip<input type="text" data-f="gi" value="'+esc(t.gi)+'" placeholder="https://…/geoip.dat" autocapitalize="off" spellcheck="false"></label><label class="fl">Адрес geosite<input type="text" data-f="gs" value="'+esc(t.gs)+'" placeholder="https://…/geosite.dat" autocapitalize="off" spellcheck="false"></label>';
   h+='<div class="row" style="padding-bottom:0"><div>'+geoLine()+'</div><button class="btn" data-a="geo">Обновить сейчас</button></div>';
   h+='<div class="acts"><button class="pri" data-a="save">Сохранить</button><button class="btn" data-a="copy">Скопировать ссылку</button><button class="btn dng" data-a="del">Удалить</button></div></div>'}
  h+='<div class="sh" style="margin-top:22px">Импорт</div><p class="m">Вставьте ссылку incy://routing/…, happ://… или JSON профиля.</p><textarea id="impT" spellcheck="false" style="min-height:96px;margin-top:8px" placeholder="incy://routing/add/…">'+esc(impTxt)+'</textarea><div class="acts"><button class="pri" data-a="imp">Импортировать</button><button class="btn" data-a="impP">Вставить из буфера</button></div>';
@@ -600,7 +600,7 @@ async function edSave(){const q=edBuild();for(const k of ["Geoipurl","Geositeurl
  const r=RT();await routeSet(r.cur,r.my.map(x=>x.id==q.id?q:x),()=>toast(S.on?"Сохранено, подключение обновлено":"Сохранено"))}
 async function edDel(){const r=RT(),p=r.my.find(x=>x.id==r.cur);if(!p||!await ask("Удалить профиль «"+(p.Name||"")+"»?","Удалить"))return;await routeSet("sub",r.my.filter(x=>x.id!=p.id),()=>toast("Профиль удалён"))}
 async function edCopy(){if(edDirty()){toast("Сначала сохраните изменения",true);return}const j=await api("rexport",{id:ED.id});if(j.err||!j.link)return;if(await copyText(j.link))toast("Ссылка скопирована");else showText("Ссылка на профиль",j.link)}
-async function edGeo(){if(edDirty()){toast("Сначала сохраните изменения",true);return}toast("Скачиваю базы…");const j=await api("geo");draw();if(!j.err){toast("Базы обновлены");drawRoutes()}}
+async function edGeo(){if(edDirty()){toast("Сначала сохраните изменения",true);return}toast("Загрузка баз…");const j=await api("geo");draw();if(!j.err){toast("Базы обновлены");drawRoutes()}}
 async function impGo(){const t=impTxt.trim();if(!t){toast("Вставьте ссылку или JSON",true);return}const j=await api("rimport",{text:t});if(j.err||!j.profile)return;
  const r=RT(),p=j.profile,ex=r.my.find(x=>x.Name==p.Name);let my=r.my.slice(),id;
  if(ex){if(!await ask("Профиль «"+p.Name+"» уже есть. Заменить?","Заменить"))return;id=ex.id;my=my.map(x=>x.id==id?Object.assign({},p,{id}):x)}else{id=newId(r.my);my.push(Object.assign({},p,{id}))}
@@ -617,7 +617,7 @@ function tab(g,t){const tabs=$(g=="rt"?"rtTabs":"setTabs");tabs.querySelectorAll
 $("rtTabs").querySelectorAll("button").forEach(b=>b.onclick=()=>tab("rt",b.dataset.t));
 $("setTabs").querySelectorAll("button").forEach(b=>b.onclick=()=>tab("set",b.dataset.t));
 let KNOWN=new Set();
-async function loadApps(){if(APPS){drawApps();return}$("apps").innerHTML='<p class="m">Загружаю список…</p>';const j=await call("apps");APPS=j.apps||[];KNOWN=new Set(j.known||[]);drawApps()}
+async function loadApps(){if(APPS){drawApps();return}$("apps").innerHTML='<p class="m">Загрузка списка…</p>';const j=await call("apps");APPS=j.apps||[];KNOWN=new Set(j.known||[]);drawApps()}
 const appIco=a=>a.icon?'<img class="app-i" alt="" src="data:image/png;base64,'+a.icon+'">':'<span class="app-i"></span>';
 function drawKnown(){const off=new Set(S.set.poff||[]),K=APPS.filter(a=>KNOWN.has(a.pkg)).sort((a,b)=>a.name.localeCompare(b.name,"ru"));
  $("kCard").hidden=!K.length;
@@ -630,7 +630,7 @@ function drawApps(){if(!APPS)return;drawKnown();const q=$("aq").value.trim().toL
 // ---------- настройки ----------
 function drawSet(){if(!S)return;$("segTheme").querySelectorAll("button").forEach(b=>{b.classList.toggle("on",b.dataset.v==Theme.own());b.onclick=()=>setTheme(b.dataset.v)});$("tgAuto").classList.toggle("on",!!S.set.auto);$("tgUpd").classList.toggle("on",S.set.autoupd!==false);$("tgHw").classList.toggle("on",!!S.set.hwid);
  $("rowPorts").style.display=AND()?"none":"";$("ports").textContent="SOCKS5 127.0.0.1:"+S.set.socks+" · HTTP 127.0.0.1:"+S.set.http;
- $("how").textContent=AND()?"Программа включает подключение Android: трафик телефона идёт через ядро Xray, а оно по правилам отправляет сайты через сервер или напрямую. Отмеченные в «Маршруты» → «Программы напрямую» идут мимо сервера.":
+ $("how").textContent=AND()?"Приложение включает подключение Android: трафик телефона идёт через ядро Xray, а оно по правилам отправляет сайты через сервер или напрямую. Отмеченные в «Маршрутизация» → «Программы напрямую» идут без сервера.":
   "«Прокси» включает прокси системы: браузеры и программы, которые берут эти настройки, идут через сервер. «TUN» заворачивает весь трафик компьютера, для него нужен пароль администратора. При выходе прежние настройки возвращаются.";
  logvHdr();$("ver").textContent="Версия "+S.ver+" · "+S.os;$("quitRow").style.display=AND()?"none":"";
  $("subs").innerHTML=S.subs.map(s=>{const t=[];if(s.total>0)t.push("трафик "+gb((s.upload||0)+(s.download||0))+" из "+gb(s.total)+" ГБ");if(s.expire>0)t.push("до "+new Date(s.expire*1000-1000).toLocaleDateString("ru-RU"));
@@ -641,7 +641,7 @@ function srvW(n){const m=n%100,k=n%10;return m>=11&&m<=14?"серверов":k==
 function ago(ms){const m=Math.round((Date.now()-ms)/6e4);return m<1?"только что":m<60?m+" мин назад":m<1440?Math.round(m/60)+" ч назад":Math.round(m/1440)+" дн назад"}
 $("tgAuto").onclick=async()=>{await api("set",{auto:!S.set.auto});draw()};
 // 12.12 (владелец: «на Android не обновляется, надо ручное везде»): проверка по кнопке, с ответом, даже если автообновление выключено
-$("updNow").onclick=async()=>{const b=$("updNow"),r=$("updRes");b.disabled=true;r.textContent="Проверяю…";let j={};try{j=await call("upd")}catch(e){j={err:"нет связи с программой"}}if(j.subs)S=j;b.disabled=false;
+$("updNow").onclick=async()=>{const b=$("updNow"),r=$("updRes");b.disabled=true;r.textContent="Проверка…";let j={};try{j=await call("upd")}catch(e){j={err:"приложение не отвечает"}}if(j.subs)S=j;b.disabled=false;
  const u=S.upd||{};r.textContent=j.err?"Не удалось проверить: "+j.err:u.ver?"Есть версия "+u.ver+((AND()||u.got)?"":u.ready?": установлена, нужен перезапуск":": скачайте на GitHub"):"У вас последняя версия "+S.ver;draw();if(!j.err)updAsk(true)};
 $("tgUpd").onclick=async()=>{const v=S.set.autoupd===false;await api("set",{autoupd:v});if(v)api("upd").then(draw);draw()};
 $("tgHw").onclick=async()=>{await api("set",{hwid:!S.set.hwid});draw()};
@@ -649,12 +649,12 @@ $("tgHw").onclick=async()=>{await api("set",{hwid:!S.set.hwid});draw()};
 let logLv="i",logQ="",logPause=false,logOn=false,logSeq=0,logQt=null;
 const LVN={e:"ошибка",w:"важное",i:"инфо",d:"отладка"},p2=n=>String(n).padStart(2,"0");
 function logTime(t){if(!t)return "";const d=new Date(t),n=new Date();return (d.toDateString()==n.toDateString()?"":p2(d.getDate())+"."+p2(d.getMonth()+1)+" ")+p2(d.getHours())+":"+p2(d.getMinutes())+":"+p2(d.getSeconds())}
-function logvHdr(){if(!S)return;const v=(S.set&&S.set.logv)||0,on=v>Date.now();$("tgLogv").classList.toggle("on",on);$("lvHint").textContent=on?"Включено, ещё "+Math.max(1,Math.ceil((v-Date.now())/6e4))+" мин":"Больше записей ядра, само выключится через час"}
+function logvHdr(){if(!S)return;const v=(S.set&&S.set.logv)||0,on=v>Date.now();$("tgLogv").classList.toggle("on",on);$("lvHint").textContent=on?"Включено, ещё "+Math.max(1,Math.ceil((v-Date.now())/6e4))+" мин":"Ядро записывает больше событий. Через час выключится автоматически"}
 async function loadLog(auto){if(auto&&$("stLog").scrollTop>120)return;const n=++logSeq,j=await call("log",{lv:logLv,q:logQ});if(n!=logSeq)return;
  if(j.subs)S=j;logvHdr();const L=$("logList");if(j.err){L.innerHTML='<p class="m dng">'+esc(j.err)+"</p>";return}
  let it=j.items;if(!it)it=String(j.log||"").split("\n").filter(Boolean).map(m=>({t:0,lv:"i",src:"app",m}));
  it=it.slice(-300).reverse();
- L.innerHTML=it.length?'<p class="m" style="margin:0 0 4px">Сверху новые.</p>'+it.map(x=>'<div class="lr"><div class="lh"><span>'+esc(logTime(x.t))+'</span><b class="lv-'+(LVN[x.lv]?x.lv:"i")+'">'+(LVN[x.lv]||LVN.i)+"</b><span>"+(x.src=="core"?"ядро":"программа")+'</span></div><div class="lm">'+esc(x.m)+"</div></div>").join(""):'<p class="m">Записей нет.</p>'}
+ L.innerHTML=it.length?'<p class="m" style="margin:0 0 4px">Сверху новые.</p>'+it.map(x=>'<div class="lr"><div class="lh"><span>'+esc(logTime(x.t))+'</span><b class="lv-'+(LVN[x.lv]?x.lv:"i")+'">'+(LVN[x.lv]||LVN.i)+"</b><span>"+(x.src=="core"?"ядро":"приложение")+'</span></div><div class="lm">'+esc(x.m)+"</div></div>").join(""):'<p class="m">Записей нет.</p>'}
 setInterval(()=>{if(page=="pSet"&&logOn&&!logPause&&!document.hidden)loadLog(true);else if(logOn)logvHdr()},2000);
 $("lvSeg").querySelectorAll("button").forEach(b=>b.onclick=()=>{logLv=b.dataset.v;$("lvSeg").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x==b));loadLog()});
 $("lq").oninput=()=>{clearTimeout(logQt);logQt=setTimeout(()=>{logQ=$("lq").value.trim();loadLog()},300)};
@@ -667,11 +667,11 @@ const ADDH="Вставьте ссылку подписки или ссылки �
 function openAdd(text,hint){closeAll();$("add").classList.add("open");$("addText").value=text||"";$("addHint").textContent=hint||ADDH;if(!text)setTimeout(()=>$("addText").focus(),50)}
 function closeAll(){askEnd(false);document.querySelectorAll(".sheet").forEach(s=>s.classList.remove("open"))}
 async function paste(){const t=await clipGet();if(t)$("addText").value=t.trim();else toast("В буфере нет текста",true)}
-async function add(){const t=$("addText").value.trim();if(!t){toast("Вставьте ссылку",true);return}$("addBtn").disabled=true;toast("Добавляю…");const j=await api("add",{text:t});$("addBtn").disabled=false;
+async function add(){const t=$("addText").value.trim();if(!t){toast("Вставьте ссылку",true);return}$("addBtn").disabled=true;toast("Добавление…");const j=await api("add",{text:t});$("addBtn").disabled=false;
  if(!j.err){closeAll();$("addText").value="";toast("Добавлено")}draw()}
-async function upd(){toast("Обновляю подписки…");const j=await api("update");if(!j.err)toast("Подписки обновлены");draw()}
+async function upd(){toast("Обновление подписок…");const j=await api("update");if(!j.err)toast("Подписки обновлены");draw()}
 async function rm(id,q){if(await ask(q||"Удалить подписку и её серверы?","Удалить")){await api("remove",{id});draw()}}
-async function quit(){if(await ask("Отключиться и выйти?","Выйти")){await api("quit");document.body.innerHTML='<p style="margin:40px;color:var(--mut)">Niiiiii Connect закрыта. Окно можно закрыть.</p>'}}
+async function quit(){if(await ask("Отключиться и выйти?","Выйти")){await api("quit");document.body.innerHTML='<p style="margin:40px;color:var(--mut)">Приложение Niiiiii Connect закрыто. Окно можно закрыть.</p>'}}
 head();
 $("pwv").innerHTML=men();$("boot").innerHTML=logo().replace('class="logo"','class="wv"');
 if(window.NC)$("boot").hidden=true;      // на Android «Волну» показывает само приложение, ещё до страницы

@@ -739,7 +739,7 @@
                   <TextBox x:Name="SetSubHours" Grid.Column="1" Style="{StaticResource Field}" Tag="0" Width="80"/>
                 </Grid>
                 <Border Style="{StaticResource Sep}"/>
-                <TextBlock Text="Как представляться серверу подписки" Style="{StaticResource Lbl}"/>
+                <TextBlock Text="Идентификатор устройства (HWID)" Style="{StaticResource Lbl}"/>
                 <Border Style="{StaticResource SegBox}">
                   <UniformGrid Rows="1">
                     <RadioButton x:Name="HwIncy" Style="{StaticResource Seg}" GroupName="hw" Content="Общий с INCY"/>
@@ -748,7 +748,7 @@
                   </UniformGrid>
                 </Border>
                 <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" Margin="2,7,0,0" LineHeight="17" Text="«Общий с INCY» — сервер подписки увидит один компьютер, а не два. Если INCY не установлен, используется собственный идентификатор."/>
-                <TextBlock Text="User-Agent — как программа называется для сайта подписки" Style="{StaticResource Lbl}" Margin="0,12,0,6"/>
+                <TextBlock Text="User-Agent — название приложения, которое видит сервер подписки" Style="{StaticResource Lbl}" Margin="0,12,0,6"/>
                 <TextBox x:Name="SetUa" Style="{StaticResource Field}" Tag="По умолчанию"/>
                 <Border Style="{StaticResource Sep}"/>
                 <CheckBox x:Name="OptInsecure" Style="{StaticResource Switch}" Content="Принимать недействительный сертификат" Tag="Только если у сайта подписки истёк сертификат. Подлинность сайта подписки при этом не проверяется."/>
@@ -775,7 +775,7 @@
               </StackPanel>
               <Border Style="{StaticResource Card}" Margin="0,0,0,10">
                 <StackPanel>
-                  <TextBlock Text="Что идёт через сервер" Style="{StaticResource H}"/>
+                  <TextBlock Text="Профиль маршрутизации" Style="{StaticResource H}"/>
                   <StackPanel x:Name="PfList"/>
                 </StackPanel>
               </Border>
@@ -833,7 +833,7 @@
                         <StackPanel><TextBlock Text="Сайты" Style="{StaticResource Lbl}"/><TextBox x:Name="AdvBlkSites" Style="{StaticResource Field}" Height="84" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12" Tag="example.com&#x0a;geosite:youtube"/></StackPanel>
                         <StackPanel Grid.Column="2"><TextBlock Text="IP" Style="{StaticResource Lbl}"/><TextBox x:Name="AdvBlkIp" Style="{StaticResource Field}" Height="84" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="12" Tag="91.108.4.0/22&#x0a;geoip:telegram"/></StackPanel></Grid>
 
-                      <TextBlock Text="Всё остальное" Style="{StaticResource H}" Margin="0,16,0,6"/>
+                      <TextBlock Text="Остальной трафик" Style="{StaticResource H}" Margin="0,16,0,6"/>
                       <Border Style="{StaticResource SegBox}">
                         <UniformGrid Rows="1">
                           <RadioButton x:Name="GpProxy" Style="{StaticResource Seg}" MinHeight="40" GroupName="gp" Content="Через сервер"/>
@@ -844,15 +844,15 @@
                       <TextBlock Text="DNS" Style="{StaticResource H}" Margin="0,16,0,6"/>
                       <TextBlock Text="DNS через сервер" Style="{StaticResource Lbl}"/>
                       <TextBox x:Name="AdvDnsRem" Style="{StaticResource Field}" MinHeight="40" Tag="https://1.1.1.1/dns-query"/>
-                      <TextBlock Text="Местный DNS, для российских сайтов" Style="{StaticResource Lbl}" Margin="0,10,0,6"/>
+                      <TextBlock Text="DNS для российских сайтов" Style="{StaticResource Lbl}" Margin="0,10,0,6"/>
                       <TextBox x:Name="AdvDnsLoc" Style="{StaticResource Field}" MinHeight="40" Tag="77.88.8.8"/>
                       <TextBlock Style="{StaticResource Cap}" TextWrapping="Wrap" LineHeight="16" Margin="2,6,0,0" Text="https://… — DoH, иначе IP-адрес. Пусто — как в подписке."/>
 
-                      <TextBlock Text="Порядок списков" Style="{StaticResource H}" Margin="0,16,0,2"/>
+                      <TextBlock Text="Приоритет списков" Style="{StaticResource H}" Margin="0,16,0,2"/>
                       <TextBlock Style="{StaticResource Cap}" Margin="2,0,0,4" Text="Что выше, то важнее."/>
                       <StackPanel x:Name="OrdList"/>
 
-                      <TextBlock Text="Базы списков" Style="{StaticResource H}" Margin="0,16,0,6"/>
+                      <TextBlock Text="Базы GeoIP и GeoSite" Style="{StaticResource H}" Margin="0,16,0,6"/>
                       <TextBlock Text="Адрес geoip" Style="{StaticResource Lbl}"/>
                       <TextBox x:Name="AdvGeoIp" Style="{StaticResource Field}" MinHeight="40" Tag="https://…/geoip.dat"/>
                       <TextBlock Text="Адрес geosite" Style="{StaticResource Lbl}" Margin="0,10,0,6"/>
@@ -888,7 +888,7 @@
             <Border Style="{StaticResource Card}" Margin="0,0,0,10">
               <StackPanel>
               <CheckBox x:Name="OptGames" Style="{StaticResource Switch}" Content="Игры напрямую"
-                        Tag="Игры из Steam, Epic Games, EA, Ubisoft, GOG и Riot идут мимо сервера, даже если берут прокси Windows: так меньше пинг. Режим, заданный игре ниже, главнее."/>
+                        Tag="Игры из Steam, Epic Games, EA, Ubisoft, GOG и Riot идут напрямую, даже если берут прокси Windows: так меньше пинг. Режим, заданный игре ниже, главнее."/>
               <Border Style="{StaticResource Sep}"/>
               <CheckBox x:Name="OptEnvProxy" Style="{StaticResource Switch}" Content="Прокси для всех программ"
                         Tag="Программы, которые не берут настройки прокси Windows (Claude Code, git, Python, Node), тоже пойдут через подключение — по тем же правилам. Действует на программы, запущенные после подключения."/>
@@ -951,7 +951,7 @@
                 <StackPanel>
                   <CheckBox x:Name="OptAuto" Style="{StaticResource Switch}" Content="Подключаться при запуске"/>
                   <Border Style="{StaticResource Sep}"/>
-                  <CheckBox x:Name="OptStart" Style="{StaticResource Switch}" Content="Запускать вместе с Windows" Tag="Программа откроется свёрнутой в значок у часов."/>
+                  <CheckBox x:Name="OptStart" Style="{StaticResource Switch}" Content="Запускать вместе с Windows" Tag="Приложение откроется свёрнутым в значок у часов."/>
                   <Border Style="{StaticResource Sep}"/>
                   <Grid Margin="0,2,0,2"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <TextBlock Text="Тема" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,10,0"/>
@@ -962,21 +962,21 @@
                     </StackPanel></Border>
                   </Grid>
                   <Border Style="{StaticResource Sep}"/>
-                  <CheckBox x:Name="OptUpd" Style="{StaticResource Switch}" Content="Обновляться автоматически" Tag="Новая версия сама скачивается с GitHub и проверяется. Перед установкой программа спросит."/>
+                  <CheckBox x:Name="OptUpd" Style="{StaticResource Switch}" Content="Обновляться автоматически" Tag="Новая версия сама скачивается с GitHub и проверяется. Перед установкой приложение спросит."/>
                   <Border Style="{StaticResource Sep}"/>
                   <Grid Margin="0,2,0,2"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center" Margin="0,0,10,0"><TextBlock Text="Проверить обновления" FontSize="13.5"/><TextBlock x:Name="UpdRes" Text="Сразу спросить GitHub, есть ли новая версия" FontSize="12" Foreground="{DynamicResource c_Mut}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
                     <Button x:Name="UpdNowBtn" Grid.Column="1" Style="{StaticResource Btn}" Content="Проверить" VerticalAlignment="Center"/>
                   </Grid>
                   <Border Style="{StaticResource Sep}"/>
-                  <CheckBox x:Name="OptTray" Style="{StaticResource Switch}" Content="Сворачивать в значок у часов" Tag="Кнопка «Свернуть» прячет окно. Крестик отключает и закрывает программу."/>
+                  <CheckBox x:Name="OptTray" Style="{StaticResource Switch}" Content="Сворачивать в значок у часов" Tag="Кнопка «Свернуть» прячет окно. Крестик отключает и закрывает приложение."/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource Card}" Margin="0,10,0,0">
                 <StackPanel>
                   <TextBlock Text="Как это работает" Style="{StaticResource H}" Margin="0,0,0,6"/>
                   <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource c_Mut}" FontSize="12.5" LineHeight="19"
-                             Text="Программа включает системный прокси Windows: браузеры и большинство приложений идут через сервер, а игры подключаются напрямую. Программы, которые этот прокси не видят, можно пустить через подключение: «Маршруты» → «Программы». Драйверы, службы и виртуальные адаптеры не устанавливаются. При выходе прежние настройки Windows возвращаются."/>
+                             Text="Приложение включает системный прокси Windows: браузеры и большинство программ идут через сервер, а игры подключаются напрямую. Программы, которые этот прокси не видят, можно пустить через подключение: «Маршрутизация» → «Программы». Драйверы, службы и виртуальные адаптеры не устанавливаются. При выходе прежние настройки Windows возвращаются."/>
                   <TextBlock x:Name="VerText" Style="{StaticResource Cap}" Margin="0,10,0,0"/>
                 </StackPanel>
               </Border>
@@ -998,19 +998,19 @@
                     <StackPanel Grid.Column="2"><TextBlock Text="Порт HTTP" Style="{StaticResource Lbl}"/><TextBox x:Name="SetHttp" Style="{StaticResource Field}" Tag="10871"/></StackPanel>
                   </Grid>
                   <Border Style="{StaticResource Sep}"/>
-                  <CheckBox x:Name="OptLan" Style="{StaticResource Switch}" Content="Доступ из домашней сети" Tag="Телефон или приставка смогут подключаться через этот компьютер. Windows может запросить разрешение."/>
+                  <CheckBox x:Name="OptLan" Style="{StaticResource Switch}" Content="Доступ из локальной сети" Tag="Телефон или приставка смогут подключаться через этот компьютер. Windows может запросить разрешение."/>
                   <Border Style="{StaticResource Sep}"/>
-                  <CheckBox x:Name="OptSniff" Style="{StaticResource Switch}" Content="Определять сайты в трафике" Tag="Правила по доменам работают и для программ, которые обращаются по IP."/>
+                  <CheckBox x:Name="OptSniff" Style="{StaticResource Switch}" Content="Определять домены в трафике (sniffing)" Tag="Правила по доменам работают и для программ, которые обращаются по IP."/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource Card}" Margin="0,10,0,0">
                 <StackPanel>
-                  <TextBlock Text="Обход блокировок" Style="{StaticResource H}"/>
+                  <TextBlock Text="Параметры соединения" Style="{StaticResource H}"/>
                   <CheckBox x:Name="OptFrag" Style="{StaticResource Switch}" Content="Фрагментация TLS" Tag="Помогает, если провайдер обрывает соединение с сервером. Подключение чуть дольше."/>
                   <Grid Margin="0,10,0,0">
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                    <StackPanel><TextBlock Text="Размер частей, байт" Style="{StaticResource Lbl}"/><TextBox x:Name="SetFragLen" Style="{StaticResource Field}" Tag="100-200"/></StackPanel>
-                    <StackPanel Grid.Column="2"><TextBlock Text="Пауза, мс" Style="{StaticResource Lbl}"/><TextBox x:Name="SetFragInt" Style="{StaticResource Field}" Tag="10-20"/></StackPanel>
+                    <StackPanel><TextBlock Text="Размер фрагментов, байт" Style="{StaticResource Lbl}"/><TextBox x:Name="SetFragLen" Style="{StaticResource Field}" Tag="100-200"/></StackPanel>
+                    <StackPanel Grid.Column="2"><TextBlock Text="Интервал, мс" Style="{StaticResource Lbl}"/><TextBox x:Name="SetFragInt" Style="{StaticResource Field}" Tag="10-20"/></StackPanel>
                   </Grid>
                   <Border Style="{StaticResource Sep}"/>
                   <Grid>
@@ -1050,10 +1050,10 @@
               <Button x:Name="LogPauseBtn" Style="{StaticResource Btn}" MinHeight="40" Content="Пауза" Margin="0,0,8,0"/>
               <Button x:Name="CopyLogBtn" Style="{StaticResource Btn}" MinHeight="40" Content="Скопировать" ToolTip="Скопировать журнал (ссылки, ключи и адреса вырезаются)" Margin="0,0,8,0"/>
               <Button x:Name="ShareLogBtn" Style="{StaticResource Btn}" MinHeight="40" Content="Поделиться" ToolTip="Сохранить файл в «Загрузки»" Margin="0,0,8,0"/>
-              <Button x:Name="FolderBtn" Style="{StaticResource Ico40}" Content="&#xE838;" ToolTip="Открыть папку программы"/>
+              <Button x:Name="FolderBtn" Style="{StaticResource Ico40}" Content="&#xE838;" ToolTip="Открыть папку приложения"/>
             </WrapPanel>
             <Border Grid.Row="3" Style="{StaticResource Card}" Padding="14,6" Margin="0,0,0,8">
-              <CheckBox x:Name="OptLogv" Style="{StaticResource Switch}" Content="Подробно на час" Tag="Ядро пишет больше, само выключится через час."/>
+              <CheckBox x:Name="OptLogv" Style="{StaticResource Switch}" Content="Подробный журнал на 1 час" Tag="Ядро записывает больше событий. Через час выключится автоматически."/>
             </Border>
             <TextBox x:Name="LogBox" Grid.Row="4" Style="{StaticResource Field}" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" Foreground="{DynamicResource c_Mut}"
                      TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"/>

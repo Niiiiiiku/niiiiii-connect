@@ -42,7 +42,7 @@ using SD = System.Drawing;
 
 [assembly: AssemblyTitle("Niiiiii Connect")]
 [assembly: AssemblyProduct("Niiiiii Connect")]
-[assembly: AssemblyVersion("1.4.2.0")]
+[assembly: AssemblyVersion("1.4.3.0")]
 
 namespace NiiiiiiGame
 {
@@ -613,7 +613,7 @@ namespace NiiiiiiGame
         public Visibility DelVis { get { return confirm ? Visibility.Collapsed : Visibility.Visible; } }
         public Visibility YesVis { get { return confirm ? Visibility.Visible : Visibility.Collapsed; } }
         public SubView() { Info2 = ""; Info2Brush = Ui.Mut; Info2Vis = BarVis = Visibility.Collapsed; UsedW = FreeW = new GridLength(1, GridUnitType.Star); }
-        public void Busy() { Info = "обновляю…"; }
+        public void Busy() { Info = "обновление…"; }
         public event PropertyChangedEventHandler PropertyChanged;
         void On(string p) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(p)); }
     }
@@ -825,7 +825,7 @@ namespace NiiiiiiGame
         {
             if (shot) { await Shot(); return; }
             await Incy();
-            if (St.Fresh && !shot) { Note("первый запуск: беру подписки из INCY"); await ImportIncy(false); }
+            if (St.Fresh && !shot) { Note("первый запуск: импорт подписок из INCY"); await ImportIncy(false); }
             RegScheme(); var dl = DeepUrl(Args); if (dl != null) DeepAdd(dl);
             if ((Flag("auto", false) || Array.IndexOf(Args, "--connect") >= 0) && !on && !busy && !incyNow && Lines.Count > 0) { Connect(); await Task.Delay(4000); }
             else if (!on) Check();
@@ -1112,7 +1112,7 @@ namespace NiiiiiiGame
             }
             if (!Regex.IsMatch(t, "^https?://\\S+$", RegexOptions.IgnoreCase)) { AddHint.Text = "Нужна ссылка вида https://… или vless://, vmess://, trojan://, ss://, hysteria2://"; AddHint.Foreground = Ui.Bad; return; }
             if (St.Subs.Any(x => x.Url == t)) { AddHint.Text = "Эта подписка уже добавлена."; AddHint.Foreground = Ui.Bad; return; }
-            var sb = St.AddSub(t); St.Save(); ShowSubs(); AddHint.Text = "Загружаю подписку…"; AddBtn.IsEnabled = false;
+            var sb = St.AddSub(t); St.Save(); ShowSubs(); AddHint.Text = "Загрузка подписки…"; AddBtn.IsEnabled = false;
             await UpdateSubs(true, sb.Id); AddBtn.IsEnabled = true;
             if (string.IsNullOrEmpty(sb.Error)) { AddBox.Text = ""; CloseSheet(); Toast2("«" + sb.Name + "»: " + Servers(sb.Count)); }
             else { AddHint.Text = "Подписка сохранена, но не загрузилась: " + sb.Error; AddHint.Foreground = Ui.Bad; }
@@ -1304,7 +1304,7 @@ namespace NiiiiiiGame
             loading = true;
             listShown = ListDirect.IsChecked == true ? "direct" : ListBlock.IsChecked == true ? "block" : "proxy";
             var l = listShown == "direct" ? St.L.Direct : listShown == "block" ? St.L.Block : St.L.Proxy;
-            F<TextBlock>("ListAbout").Text = listShown == "direct" ? "Эти сайты всегда идут мимо сервера, в любом режиме. Например, банк или сайт, который не пускает из-за границы." : listShown == "block" ? "Эти адреса не откроются совсем. Например, реклама." : "Эти сайты всегда идут через сервер, в любом режиме.";     // 12.12
+            F<TextBlock>("ListAbout").Text = listShown == "direct" ? "Эти сайты всегда идут напрямую, в любом режиме. Например, банк или сайт, который не пускает из-за границы." : listShown == "block" ? "Эти адреса не откроются совсем. Например, реклама." : "Эти сайты всегда идут через сервер, в любом режиме.";     // 12.12
             ListText.Text = string.Join("\r\n", l); loading = false; ListHint.Text = Counts();
         }
         string Counts() { return "Через сервер: " + St.L.Proxy.Count + " · напрямую: " + St.L.Direct.Count + " · блокировать: " + St.L.Block.Count; }
@@ -1619,7 +1619,7 @@ namespace NiiiiiiGame
             var l = Selected(); if (l == null) { OpenSheet(null); return; }
             if (Tun)
             {
-                if (!System.IO.File.Exists(P("wintun.dll"))) { Toast2("Для режима TUN нужен файл wintun.dll рядом с программой.", true); return; }
+                if (!System.IO.File.Exists(P("wintun.dll"))) { Toast2("Для режима TUN нужен файл wintun.dll рядом с приложением.", true); return; }
                 if (!Admin) { Elevate(true); return; }
             }
             busy = true; SetBusy("Подключение…");
@@ -1636,7 +1636,7 @@ namespace NiiiiiiGame
                 bool dc = false;
                 if (dcWant && Discord.Installed())
                 {
-                    SubText.Text = "Перезапускаю Discord…";
+                    SubText.Text = "Перезапуск Discord…";
                     int sp = curSocks; string r = await Task.Run(() => Discord.On(P("dvp"), sp)); dc = r == null; dcPhx = await Task.Run(() => Discord.Phoenix()); Note(r ?? DcNote());
                 }
                 SaveState(prev, dc); discordOn = dc;
@@ -1820,7 +1820,7 @@ namespace NiiiiiiGame
         }
         async void Check()
         {
-            CheckBtn.IsEnabled = false; SetExit("Проверяю…"); ExitSub.Visibility = Visibility.Collapsed;
+            CheckBtn.IsEnabled = false; SetExit("Проверка…"); ExitSub.Visibility = Visibility.Collapsed;
             bool via = on; int hp = curHttp;
             var res = await Task.Run(() =>
             {
@@ -1892,12 +1892,12 @@ namespace NiiiiiiGame
             {
                 var t = DateTime.Now - since; var l = Selected();
                 SubText.Text = string.Format("{0:00}:{1:00}:{2:00}", (int)t.TotalHours, t.Minutes, t.Seconds) + (l != null ? " · " + l.Name : "") + (curTun ? " · TUN" : "");
-                if (xr != null && xr.HasExited) { Note("прокси остановился сам — выключаю", "e"); Disconnect(); return; }
+                if (xr != null && xr.HasExited) { Note("прокси остановился, подключение выключено", "e"); Disconnect(); return; }
                 if (tick % 2 == 0 && W.IsVisible && W.WindowState != WindowState.Minimized) Stats();
             }
             if (CurPage == PageSet && SetLogTab.IsChecked == true && tick % 2 == 0 && W.IsVisible) ShowLog(true);
             if (tick % 30 == 15 && !shot && Long("logv") > 0 && !LogvOn()) LogvSet(false);     // «Подробно на час» истёк — обратно warning
-            if (DateTime.Now >= applyAt && !busy) { applyAt = DateTime.MaxValue; if (on) { Note("применяю изменения"); Restart(); } }
+            if (DateTime.Now >= applyAt && !busy) { applyAt = DateTime.MaxValue; if (on) { Note("применение изменений"); Restart(); } }
             if (tick % 60 == 30 && !shot && !updating)
             {
                 if (St.Subs.Any(x => x.Id != Store.Manual && Due(x))) UpdateSubs(false, "*due");
@@ -2122,7 +2122,7 @@ namespace NiiiiiiGame
             F<FrameworkElement>("BrandBox").Visibility = fwd ? Visibility.Collapsed : Visibility.Visible;
             F<FrameworkElement>("BackBox").Visibility = fwd ? Visibility.Visible : Visibility.Collapsed;
             F<Button>("SetBtn").Visibility = page == PageSet ? Visibility.Collapsed : Visibility.Visible;
-            F<TextBlock>("PageTitle").Text = page == PageLines ? "Все серверы" : page == PageSubs ? "Подписки" : page == PageLists ? "Маршруты" : page == PageSet ? "Настройки" : "";
+            F<TextBlock>("PageTitle").Text = page == PageLines ? "Все серверы" : page == PageSubs ? "Подписки" : page == PageLists ? "Маршрутизация" : page == PageSet ? "Настройки" : "";
             if (page == PageSubs) ShowSubs();
             if (page == PageLines) { var sel = Selected(); if (sel != null) LinesList.ScrollIntoView(sel); }
             if (page == PageSet) SetPane();
@@ -2320,7 +2320,7 @@ namespace NiiiiiiGame
             if (manual && updSetup != null) { UpdInstall(); return; }
             if (!manual && updSetup != null) { UpdAsk(); return; }          // 13.12: скачанное, но отложенное — напомнить раз в 6 часов
             if (shot || updBusy || updSetup != null || (!manual && !Flag("autoupd", true))) return; updBusy = true;
-            if (manual) { res.Text = "Проверяю…"; F<Button>("UpdNowBtn").IsEnabled = false; }
+            if (manual) { res.Text = "Проверка…"; F<Button>("UpdNowBtn").IsEnabled = false; }
             try
             {
                 var cur = Assembly.GetExecutingAssembly().GetName().Version; bool inst = Installed;
@@ -2342,7 +2342,7 @@ namespace NiiiiiiGame
                     return new[] { v, f };
                 });
                 if (r == null) { if (manual) res.Text = "У вас последняя версия " + cur.Major + "." + cur.Minor + "." + cur.Build; return; }
-                if (r[1] == "") { Note("есть версия " + r[0]); if (manual) res.Text = "Есть версия " + r[0] + ": скачайте установщик на GitHub"; if (Txt("updSaid", "") != r[0]) { S["updSaid"] = r[0]; SaveSettings(); Toast2("Вышла версия " + r[0] + ": скачайте установщик на GitHub, дальше программа будет обновляться сама"); } return; }
+                if (r[1] == "") { Note("есть версия " + r[0]); if (manual) res.Text = "Есть версия " + r[0] + ": скачайте установщик на GitHub"; if (Txt("updSaid", "") != r[0]) { S["updSaid"] = r[0]; SaveSettings(); Toast2("Вышла версия " + r[0] + ": скачайте установщик на GitHub, дальше приложение будет обновляться автоматически"); } return; }
                 updVer = r[0]; updSetup = r[1]; Note("обновление " + updVer + " скачано и проверено, спрашиваю, ставить ли");
                 if (manual) res.Text = "Найдена версия " + updVer + ". Установить?";
                 UpdAsk();
@@ -2355,15 +2355,15 @@ namespace NiiiiiiGame
         void UpdAsk()
         {
             if (updSetup == null) return;
-            F<TextBlock>("UpdText").Text = "Вышла версия " + updVer + ". Установить сейчас? Программа перезапустится" + (on ? ", подключение восстановится само." : ".") + (Voice(xr) ? " Разговор в Discord прервётся." : "");
+            F<TextBlock>("UpdText").Text = "Вышла версия " + updVer + ". Установить сейчас? Приложение перезапустится" + (on ? ", подключение восстановится автоматически." : ".") + (Voice(xr) ? " Разговор в Discord прервётся." : "");
             F<Border>("UpdBanner").Visibility = Visibility.Visible; F<Button>("UpdNowBtn").Content = "Установить";
-            if (!W.IsVisible || W.WindowState == WindowState.Minimized) Toast("Вышла версия " + updVer, "Нажмите, чтобы открыть программу и установить");
+            if (!W.IsVisible || W.WindowState == WindowState.Minimized) Toast("Вышла версия " + updVer, "Нажмите, чтобы открыть приложение и установить");
         }
         void UpdInstall()
         {
             F<Border>("UpdBanner").Visibility = Visibility.Collapsed;
             var f = updSetup; updSetup = null; if (f == null || !System.IO.File.Exists(f)) return;
-            Note("ставлю обновление " + updVer + (on ? " и переподключаюсь" : ""));
+            Note("установка обновления " + updVer + (on ? " и переподключение" : ""));
             try { Process.Start(new ProcessStartInfo(f, "/quiet /run" + (W.IsVisible ? "" : " /hidden") + (on ? " /connect" : "")) { UseShellExecute = false }); }
             catch (Exception e) { Note("обновление не запустилось: " + e.Message); return; }
             W.Close();
@@ -2380,7 +2380,7 @@ namespace NiiiiiiGame
             bool v = on && dcWant && discordOn && dcPhx && !curTun && dcVoice == 2 && Long("phxNo") < DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 14 * 86400; var b = F<Border>("PhxBanner");
             if (v == (b.Visibility == Visibility.Visible)) return;
             b.Visibility = v ? Visibility.Visible : Visibility.Collapsed;
-            if (v && (!W.IsVisible || W.WindowState == WindowState.Minimized)) Toast("Голос в новом Discord", "Он не идёт через сервер, поможет режим TUN. Нажмите, чтобы открыть программу");
+            if (v && (!W.IsVisible || W.WindowState == WindowState.Minimized)) Toast("Голос в новом Discord", "Он не идёт через сервер, поможет режим TUN. Нажмите, чтобы открыть приложение");
         }
         // раз в 5 с: человек перешёл на другой Discord или прежний обновился
         async void DcWatch()
@@ -2403,7 +2403,7 @@ namespace NiiiiiiGame
         {
             S["tun"] = v; SaveSettings(); Note("режим TUN: " + (v ? "вкл" : "выкл"));
             TunPillUpd();
-            if (v && !System.IO.File.Exists(P("wintun.dll"))) { Toast2("Для режима TUN нужен файл wintun.dll рядом с программой.", true); return; }
+            if (v && !System.IO.File.Exists(P("wintun.dll"))) { Toast2("Для режима TUN нужен файл wintun.dll рядом с приложением.", true); return; }
             if (!on) { Toast2(v ? "Режим TUN включится при подключении" : "Режим TUN выключен"); return; }
             if (v && !Admin) { if (!Elevate(true)) { OptTun.IsChecked = false; S["tun"] = false; SaveSettings(); TunPillUpd(); } return; }     // отказ в правах: остаёмся в прокси, и видно, что в прокси
             Disconnect(); for (int i = 0; i < 100 && (on || busy); i++) await Task.Delay(100);
@@ -2595,7 +2595,7 @@ namespace NiiiiiiGame
             if (st == null || st.Count == 0) { b.Visibility = Visibility.Collapsed; return false; }
             var names = st.Select(x => x.Key.Name).ToList();
             F<TextBlock>("RestartText").Text = (names.Count == 1 ? names[0] + " открыта" : string.Join(", ", names.Take(3)) + (names.Count > 3 ? " и ещё " + (names.Count - 3) : "") + " открыты")
-                + " до подключения и идёт мимо сервера. Перезапустить?";
+                + " до подключения и идёт напрямую. Перезапустить?";
             if (names.Count > 1) F<TextBlock>("RestartText").Text = F<TextBlock>("RestartText").Text.Replace("идёт", "идут");
             b.Visibility = Visibility.Visible; return true;
         }
@@ -2753,7 +2753,7 @@ namespace NiiiiiiGame
         {
             S["discord"] = v; dcWant = v; SaveSettings(); ShowApps(null);
             if (!on || busy || v == discordOn) { if (!on) Toast2(v ? "Discord пойдёт через сервер при подключении" : "Discord будет работать напрямую"); return; }
-            busy = true; Toast2("Перезапускаю Discord…");
+            busy = true; Toast2("Перезапуск Discord…");
             int sp = curSocks; string r = await Task.Run(() => { if (v) return Discord.On(P("dvp"), sp); Discord.Off(); Discord.VoiceOff(P("dvp")); return null; }); dcPhx = await Task.Run(() => Discord.Phoenix());
             discordOn = v && r == null; var st = LoadState(); if (st != null) { st["discord"] = discordOn; Save(StateF, st); }
             Note(r ?? (v ? DcNote() : "Discord: напрямую")); busy = false; ShowApps(null); ShowPhx();
@@ -2824,7 +2824,7 @@ namespace NiiiiiiGame
             {
                 string t; if (!lvt.TryGetValue(x.Lv ?? "", out t)) t = "инфо";
                 if (sb.Length > 0) sb.Append('\n');
-                sb.Append(new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(x.T).ToLocalTime().ToString("dd.MM HH:mm:ss")).Append("  ").Append(t).Append("  ").Append(x.Src == "core" ? "ядро" : "программа").Append("  ").Append(x.M);
+                sb.Append(new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(x.T).ToLocalTime().ToString("dd.MM HH:mm:ss")).Append("  ").Append(t).Append("  ").Append(x.Src == "core" ? "ядро" : "приложение").Append("  ").Append(x.M);
             }
             return sb.ToString();
         }
@@ -3130,7 +3130,7 @@ namespace NiiiiiiGame
             if (edId == null) return;
             if (EdDirty()) { Toast2("Сначала сохраните изменения", true); return; }
             bool own; GeoInfo(out own); if (!own) { Toast2("Впишите адреса баз и сохраните профиль", true); return; }
-            Toast2("Скачиваю базы…"); var e = await GeoNow();
+            Toast2("Загрузка баз…"); var e = await GeoNow();
             if (e != null) Toast2(e, true); else { GeoLineUpd(); Toast2("Базы обновлены"); }
         }
         void ImpGo()
@@ -3160,7 +3160,7 @@ namespace NiiiiiiGame
         void LogvHint()
         {
             var c = F<CheckBox>("OptLogv"); bool v = LogvOn(); c.IsChecked = v;
-            c.Tag = v ? "Включено, ещё " + Math.Max(1, (int)Math.Ceiling((Long("logv") - Store.Now()) / 60000.0)) + " мин" : "Ядро пишет больше записей, само выключится через час.";
+            c.Tag = v ? "Включено, ещё " + Math.Max(1, (int)Math.Ceiling((Long("logv") - Store.Now()) / 60000.0)) + " мин" : "Ядро записывает больше событий. Через час выключится автоматически.";
         }
 
         // ---------- «Подробно на час»: logv в settings.json — конец (мс), 0 — выключен ----------
@@ -3409,7 +3409,7 @@ namespace NiiiiiiGame
             else { SetExit("Россия · 42 мс"); ExitFlag.Source = Ui.Flag("RU"); ExitFlag.Visibility = Visibility.Visible; }
             if (Array.IndexOf(Args, "--tunon") >= 0) { OptTun.IsChecked = true; TunPillUpd(); }
             if (Array.IndexOf(Args, "--phx") >= 0) { on = discordOn = dcPhx = dcWant = true; dcVoice = 2; S.Remove("phxNo"); ShowApps(null); ShowPhx(); }     // 31.12: новый Discord в режиме прокси
-            if (Array.IndexOf(Args, "--stale") >= 0) { F<TextBlock>("RestartText").Text = "Telegram, Python открыты до подключения и идут мимо сервера. Перезапустить?"; F<Border>("RestartBanner").Visibility = Visibility.Visible; }
+            if (Array.IndexOf(Args, "--stale") >= 0) { F<TextBlock>("RestartText").Text = "Telegram, Python открыты до подключения и идут напрямую. Перезапустить?"; F<Border>("RestartBanner").Visibility = Visibility.Visible; }
             if (Array.IndexOf(Args, "--other") >= 0) ShowOthers(new[] { "Happ, WireGuard", "1" });
             int pi = Array.IndexOf(Args, "--plan");     // --plan 0|1|2: обычный, скоро конец, закончилось; --ann — с уведомлением кабинета
             if (pi >= 0) { int pl = int.Parse(Args[pi + 1]); var ex = DateTimeOffset.Now.Date.AddDays(pl == 0 ? 14 : pl == 1 ? 1 : -2); ShowPlan(new Sub { Id = "demo", Expire = new DateTimeOffset(ex).ToUnixTimeSeconds(), Total = 400L << 30, Down = (pl == 0 ? 120L : pl == 1 ? 345L : 400L) << 30, Web = "https://example.test/account?plan", Announce = Array.IndexOf(Args, "--ann") >= 0 ? "Niiiiii VPS переходит на тарифы: у вас «3 устройства», оплачено до 29 декабря. Дальше оплата по тарифу: кабинет → «Тариф» или бот @example_bot" : null }); }

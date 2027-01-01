@@ -74,7 +74,7 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView v, String u) { if (edges != null) v.evaluateJavascript(edges, null); }
             // 12.12 (владелец: «на андроиде тоже подобное было»): Android во сне выгружает отрисовщик страницы — без этого окно оставалось пустым
-            @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) { core.note("страница программы выгружена системой — открываю заново"); recreate(); return true; }
+            @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) { core.note("страница приложения выгружена системой, открыта заново"); recreate(); return true; }
         });
         s.setAllowFileAccessFromFileURLs(false); s.setAllowUniversalAccessFromFileURLs(false); s.setGeolocationEnabled(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); s.setSaveFormData(false);
